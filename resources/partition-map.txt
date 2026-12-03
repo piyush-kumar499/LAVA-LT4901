@@ -1,0 +1,174 @@
+# LAVA LT4901 - lpdump of super (slot _b), captured from fastbootd.
+# COW entries are stale virtual-A/B snapshots; harmless for this install.
+
+Slot 1:
+Metadata version: 10.2
+Metadata size: 1792 bytes
+Metadata max size: 65536 bytes
+Metadata slot count: 3
+Header flags: virtual_ab_device,unknown_flag_bit_1
+Partition table:
+------------------------
+  Name: odm_dlkm_b
+  Group: main_b
+  Attributes: readonly,updated
+  Extents:
+    0 .. 679 linear super 2048
+------------------------
+  Name: product_b
+  Group: main_b
+  Attributes: readonly,updated
+  Extents:
+    0 .. 3958359 linear super 4096
+    3958360 .. 3958367 linear super 2728
+------------------------
+  Name: system_b
+  Group: main_b
+  Attributes: readonly
+  Extents:
+    0 .. 1734127 linear super 3962880
+    1734128 .. 1734199 linear super 2736
+    1734200 .. 6309231 linear super 8400272
+------------------------
+  Name: system_dlkm_b
+  Group: main_b
+  Attributes: readonly,updated
+  Extents:
+    0 .. 14279 linear super 5726208
+------------------------
+  Name: system_ext_b
+  Group: main_b
+  Attributes: readonly,updated
+  Extents:
+    0 .. 1280359 linear super 5740544
+    1280360 .. 1280423 linear super 2808
+------------------------
+  Name: vendor_b
+  Group: main_b
+  Attributes: readonly
+  Extents:
+    0 .. 792567 linear super 7022592
+    792568 .. 792647 linear super 2872
+------------------------
+  Name: vendor_dlkm_b
+  Group: main_b
+  Attributes: readonly,updated
+  Extents:
+    0 .. 38295 linear super 7815168
+------------------------
+  Name: odm_dlkm_b-cow
+  Group: cow
+  Attributes: none
+  Extents:
+    0 .. 1143 linear super 2952
+    1144 .. 1567 linear super 3962456
+    1568 .. 8295 linear super 5697008
+------------------------
+  Name: product_b-cow
+  Group: cow
+  Attributes: none
+  Extents:
+    0 .. 22471 linear super 5703736
+    22472 .. 22527 linear super 5740488
+    22528 .. 24215 linear super 7020904
+    24216 .. 24223 linear super 7815160
+    24224 .. 78007 linear super 7853464
+------------------------
+  Name: system_b-cow
+  Group: cow
+  Attributes: none
+  Extents:
+    0 .. 203743 linear super 7907248
+------------------------
+  Name: system_dlkm_b-cow
+  Group: cow
+  Attributes: none
+  Extents:
+    0 .. 8503 linear super 8110992
+------------------------
+  Name: system_ext_b-cow
+  Group: cow
+  Attributes: none
+  Extents:
+    0 .. 204527 linear super 8119496
+------------------------
+  Name: vendor_b-cow
+  Group: cow
+  Attributes: none
+  Extents:
+    0 .. 64431 linear super 8324024
+------------------------
+  Name: vendor_dlkm_b-cow
+  Group: cow
+  Attributes: none
+  Extents:
+    0 .. 11815 linear super 8388456
+------------------------
+Super partition layout:
+------------------------
+super: 2048 .. 2728: odm_dlkm_b (680 sectors)
+super: 2728 .. 2736: product_b (8 sectors)
+super: 2736 .. 2808: system_b (72 sectors)
+super: 2808 .. 2872: system_ext_b (64 sectors)
+super: 2872 .. 2952: vendor_b (80 sectors)
+super: 2952 .. 4096: odm_dlkm_b-cow (1144 sectors)
+super: 4096 .. 3962456: product_b (3958360 sectors)
+super: 3962456 .. 3962880: odm_dlkm_b-cow (424 sectors)
+super: 3962880 .. 5697008: system_b (1734128 sectors)
+super: 5697008 .. 5703736: odm_dlkm_b-cow (6728 sectors)
+super: 5703736 .. 5726208: product_b-cow (22472 sectors)
+super: 5726208 .. 5740488: system_dlkm_b (14280 sectors)
+super: 5740488 .. 5740544: product_b-cow (56 sectors)
+super: 5740544 .. 7020904: system_ext_b (1280360 sectors)
+super: 7020904 .. 7022592: product_b-cow (1688 sectors)
+super: 7022592 .. 7815160: vendor_b (792568 sectors)
+super: 7815160 .. 7815168: product_b-cow (8 sectors)
+super: 7815168 .. 7853464: vendor_dlkm_b (38296 sectors)
+super: 7853464 .. 7907248: product_b-cow (53784 sectors)
+super: 7907248 .. 8110992: system_b-cow (203744 sectors)
+super: 8110992 .. 8119496: system_dlkm_b-cow (8504 sectors)
+super: 8119496 .. 8324024: system_ext_b-cow (204528 sectors)
+super: 8324024 .. 8388456: vendor_b-cow (64432 sectors)
+super: 8388456 .. 8400272: vendor_dlkm_b-cow (11816 sectors)
+super: 8400272 .. 12975304: system_b (4575032 sectors)
+------------------------
+Block device table:
+------------------------
+  Partition name: super
+  First sector: 2048
+  Size: 9663676416 bytes
+  Flags: none
+------------------------
+Group table:
+------------------------
+  Name: default
+  Maximum size: 0 bytes
+  Flags: none
+------------------------
+  Name: main_b
+  Maximum size: 9661579264 bytes
+  Flags: none
+------------------------
+  Name: cow
+  Maximum size: 0 bytes
+  Flags: none
+------------------------
+---------------
+Snapshot state:
+---------------
+Update state: none
+Using snapuserd: 0
+Using userspace snapshots: 0
+Using io_uring: 0
+Using o_direct: 0
+Using skip_verification: 0
+Cow op merge size (0 for uncapped): 0
+Worker thread count: 0
+Num verification threads: 0
+Verify block size: 0
+Using XOR compression: 1
+Current slot: _b
+Boot indicator: booting from unknown slot
+Rollback indicator: No such file or directory
+Forward merge indicator: No such file or directory
+Source build fingerprint:

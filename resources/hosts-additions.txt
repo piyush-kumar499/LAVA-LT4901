@@ -1,0 +1,6 @@
+# Block Android zero-touch / device-provisioning enrollment.
+# Appended to /system/etc/hosts by scripts/build-hardened-image.sh.
+# 0.0.0.0 is the form used on the tested unit; it is non-routable.
+0.0.0.0         zero-touch.googleapis.com
+0.0.0.0         deviceprovisioning.googleapis.com
+0.0.0.0         androidmanagement.googleapis.com

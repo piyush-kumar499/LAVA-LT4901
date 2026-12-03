@@ -1,0 +1,456 @@
+# AGENT.md — AI installation playbook
+
+You are installing a hardened crDroid 12.12 GSI on a **LAVA LT4901**. This file
+is the contract. Follow it literally. If a gate fails, **stop and report**; do
+not improvise, do not try random fixes, and do not skip verification.
+
+---
+
+## 1. Mission
+
+Produce a LAVA LT4901 that:
+
+1. Boots crDroid 12.12 (Android 16, arm64-ab, GAPPS) reliably across reboots
+   and cold boots.
+2. Has **no** government/MDM/"Halo"/zero-touch enrollment path.
+3. Keeps the real `/metadata` partition mounted so `/data` stays decryptable.
+4. Is left at the Google setup wizard (or the user's chosen state), with no
+   extra launcher/apps installed unless the user explicitly asks.
+
+---
+
+## 2. Non-negotiable rules
+
+### Never
+
+- Never flash `boot`, `vendor_boot`, `init_boot`, `vbmeta`, `vbmeta_system`,
+  `preloader`, `vendor`, or any partition other than `system_<slot>`.
+- Never relock the bootloader while the modified image is installed.
+- Never "fix" MDM with `pm disable-user`, `pm uninstall --user 0`, or settings
+  flags. They are wiped by a factory reset. The APK must be removed from the
+  system image.
+- Never rely on recovery adbd. On this device it crashes with
+  `Could not set SELinux context for subprocess` / `Fatal signal 6`.
+- Never use a GSI from a different release, a different variant, or a different
+  hash than `resources/gsi-download.md` without re-validating the whole
+  procedure.
+- Never skip the metadata patch. A stock GSI + `fastboot -w` reproduces the
+  second-boot recovery loop.
+- Never run `fastboot -w`, `fastboot erase userdata`, or
+  `fastboot erase metadata` without explicit user consent: data is erased.
+- Never install Lawnchair, icon packs, or extra apps unless the user asks.
+- Never accept an OTA/"system update" on this setup. There is no supported OTA
+  channel, and an update can reintroduce MDM.
+- Never claim "it will never fail". Report exactly what was verified.
+
+### Always
+
+- Verify the device model before flashing.
+- Verify the source image SHA-256 before building.
+- Build the hardened image with `scripts/build-hardened-image.sh`.
+- Verify the built image's patches with `debugfs` before flashing.
+- Flash only `system_<current-slot>` in **fastbootd**.
+- Wipe data for a clean install (recommended and tested).
+- Verify after the first boot, after a normal reboot, and after a cold boot.
+- Record every command and its output in the final report.
+
+---
+
+## 3. Placeholders
+
+Set these once and use them consistently:
+
+| Name | Meaning |
+|---|---|
+| `REPO` | root of this repository |
+| `SRC` | original GSI `.img` (decompressed) |
+| `OUT` | hardened image produced by the build script |
+| `SLOT` | `a` or `b`, from `fastboot getvar current-slot` |
+| `ADB` | path to `adb` |
+| `FB` | path to `fastboot` |
+
+Windows defaults:
+
+```powershell
+$ADB = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+$FB  = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\fastboot.exe"
+```
+
+Linux/macOS: `adb` and `fastboot` from `platform-tools` on `PATH`.
+
+---
+
+## 4. Phase 0 — pre-flight and consent
+
+1. Read `README.md`, `START-PROMPT.md`, `docs/01`–`docs/07`, and the resources.
+   Do not proceed on a summary alone. If the user pasted `START-PROMPT.md`, it
+   is explicit consent to download, build, wipe, flash, and verify in one run;
+   do not ask for the same confirmation again.
+2. Tell the user, in plain language:
+   - the bootloader must be unlocked;
+   - **all data will be erased** (including photos, chats, app data);
+   - banking/UPI and some DRM apps may not work on a GSI;
+   - there is no OTA; updates are manual re-flashes;
+   - the warranty is void.
+3. Ask for explicit confirmation to wipe, unless the user already pasted the
+   `START-PROMPT.md` prompt (that is the confirmation). If the user says no,
+   stop.
+4. Connect the tablet, enable USB debugging, and accept the RSA prompt.
+5. Confirm the PC has `adb`, `fastboot`, WSL Alpine with
+   `debugfs`/`e2fsck`/`xz`, and at least 10 GB free.
+6. Run:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\check-prereqs.ps1
+   ```
+   Fix every reported problem before continuing.
+
+**Gate 0:** user consent recorded; prerequisites pass.
+
+---
+
+## 5. Phase 1 — device identity
+
+Connect the tablet, enable USB debugging, accept the RSA prompt.
+
+```powershell
+& $ADB devices -l
+& $ADB shell getprop ro.product.device      # must be LT4901
+& $ADB shell getprop ro.product.model       # must contain LAVA LT4901
+& $ADB shell getprop ro.hardware            # must be mt8786
+```
+
+Enter fastbootd:
+
+```powershell
+& $ADB reboot fastboot
+Start-Sleep -Seconds 15
+& $FB devices
+$slotLine = (& $FB getvar current-slot 2>&1) -join "`n"
+if ($slotLine -notmatch "current-slot:\s*([ab])") { throw "could not read current-slot: $slotLine" }
+$SLOT = $Matches[1]
+& $FB getvar unlocked
+& $FB getvar "partition-size:system_$SLOT"
+```
+
+Expected:
+
+- `current-slot: a` or `b` (tested: `b`);
+- `unlocked: yes`;
+- `partition-size:system_<SLOT>: 0xC08AE000` (3,230,326,784) on the tested
+  unit. A smaller value is acceptable only if the image fits or the partition
+  can be resized (Phase 4).
+
+**Stop immediately if:**
+
+- the model is not `LT4901`;
+- `unlocked` is not `yes`;
+- the device is not visible in fastbootd;
+- the slot is neither `a` nor `b`.
+
+**Gate 1:** model, slot, unlock state confirmed.
+
+---
+
+## 6. Phase 2 — source image integrity
+
+Follow `resources/gsi-download.md` exactly. On Windows, the downloader does
+the download, both SHA-256 checks, and the xz decompression in one step:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\download-gsi.ps1
+```
+
+Manual/Linux equivalent:
+
+```sh
+sha256sum crDroid-12.12-GSI_treble_arm64-ab-GAPPS-20260922.img.xz
+# a47b6e8396967513cec2618336fa865912319e4d9dac22ca647ee6431661e20d
+xz -dk crDroid-12.12-GSI_treble_arm64-ab-GAPPS-20260922.img.xz
+sha256sum crDroid-12.12-GSI_treble_arm64-ab-GAPPS-20260922.img
+# f38445897df359fb8be9695057451d72f3c2f827731bbc01b1b29a6390835a26
+```
+
+**Stop if either hash differs.** Do not flash a partially downloaded or
+different build.
+
+**Gate 2:** both hashes match.
+
+---
+
+## 7. Phase 3 — build the hardened image
+
+From Windows, use the path-converting wrapper (recommended):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build-hardened-image.ps1 `
+  -Source .\os\crDroid-12.12-GSI_treble_arm64-ab-GAPPS-20260922.img `
+  -Output .\os\crDroid-clean.img -Force
+```
+
+From a Linux/WSL shell, run the builder directly:
+
+```sh
+sh scripts/build-hardened-image.sh \
+  /mnt/c/path/to/crDroid-12.12-GSI_treble_arm64-ab-GAPPS-20260922.img \
+  /mnt/c/path/to/crDroid-clean.img
+```
+
+Expected output (abridged):
+
+```
+=== 1/5 copy source image ===
+=== 2/5 remove ManagedProvisioning ===
+  removed /system/priv-app/ManagedProvisioning/ManagedProvisioning.apk
+  removed /system/product/overlay/ManagedProvisioning__crdroid_gsi__auto_generated_rro_product.apk
+=== 3/5 patch /system/etc/hosts ===
+  patched /system/etc/hosts (... bytes, block ...)
+=== 4/5 patch /system/etc/00-fix-metadata.sh ===
+  patched /system/etc/00-fix-metadata.sh (810 bytes, block ...)
+=== 5/5 zero stale AVB tail + e2fsck ===
+  zeroed 51060736 bytes of stale AVB tail
+=== verification ===
+  OK: ManagedProvisioning removed
+  OK: overlay removed
+  OK: hosts blocks present
+  OK: metadata fix present
+  OK: metadata script keeps phhsu_exec label
+  OK: hosts keeps system_file label
+DONE: ...
+```
+
+Then independently verify:
+
+```sh
+IMG=/mnt/c/path/to/crDroid-clean.img
+debugfs -R 'stat /system/priv-app/ManagedProvisioning/ManagedProvisioning.apk' "$IMG"
+# must print: File not found by ext2_lookup
+debugfs -R 'cat /system/etc/hosts' "$IMG" | grep zero-touch
+debugfs -R 'cat /system/etc/00-fix-metadata.sh' "$IMG" | grep make_f2fs
+e2fsck -fn "$IMG"
+```
+
+**Stop if any check fails.** Do not hand-edit the image with random `debugfs`
+commands; re-run the build script or report the failure.
+
+**Gate 3:** all build verifications pass and `e2fsck -fn` is clean.
+
+---
+
+## 8. Phase 4 — flash
+
+The tested path is `scripts/flash-hardened.ps1`, which performs the checks and
+uses fastbootd.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\flash-hardened.ps1 `
+  -Image .\os\crDroid-clean.img -Wipe -Yes
+```
+
+`-Yes` skips the interactive `WIPE` prompt. Use it only after the user has
+consented (the `START-PROMPT.md` prompt counts as consent). Without `-Yes`, an
+agent can hang waiting for keyboard input.
+
+What it does:
+
+1. Verifies the device is `LT4901`.
+2. Reboots to fastbootd.
+3. Checks `unlocked: yes`.
+4. Reads `current-slot` and `partition-size:system_<slot>`.
+5. Resizes `system_<slot>` only if the image is larger than the partition.
+6. Flashes `system_<slot>`.
+7. Runs `fastboot -w` (with `-Wipe`).
+8. Reboots and waits for `sys.boot_completed=1`.
+
+Manual equivalent:
+
+```powershell
+& $ADB reboot fastboot
+Start-Sleep -Seconds 15
+& $FB devices
+& $FB getvar current-slot
+& $FB getvar unlocked
+& $FB getvar partition-size:system_$SLOT
+# only if needed:
+& $FB resize-logical-partition "system_$SLOT" 3230326784
+& $FB flash "system_$SLOT" .\os\crDroid-clean.img
+& $FB -w
+& $FB reboot
+```
+
+Notes:
+
+- `fastboot -w` prints `File system type raw not supported` for `metadata`.
+  **This is expected.** The hardened image formats it on first boot.
+- Do not cancel the first boot because it looks slow. It takes 2–3 minutes.
+- If the flash fails, stop. Do not try to flash `boot` or `vbmeta`.
+
+**Gate 4:** flash reports OK and the device reboots.
+
+---
+
+## 9. Phase 5 — boot and verify
+
+Wait for the first boot:
+
+```powershell
+# poll up to 6 minutes
+& $ADB shell getprop sys.boot_completed   # must become 1
+```
+
+Run the verifier:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\verify-device.ps1
+```
+
+It must report PASS for:
+
+- `sys.boot_completed=1`
+- `/metadata` mounted from a real block device, `f2fs` (not `tmpfs`)
+- `/data` mounted from `dm-…`, `f2fs`
+- `pm path com.android.managedprovisioning` empty
+- `dpm list-owners` empty
+- no Halo/MDM/ManagedProvisioning packages
+- `ro.boot.veritymode=enforcing`
+
+Manual checks:
+
+```powershell
+& $ADB shell "mount | grep ' /metadata '"
+& $ADB shell "mount | grep ' /data '"
+& $ADB shell "pm path com.android.managedprovisioning"
+& $ADB shell "dpm list-owners"
+& $ADB shell "getprop ro.boot.veritymode"
+```
+
+Then the two boot tests:
+
+1. Normal reboot:
+   ```powershell
+   & $ADB reboot
+   # wait for sys.boot_completed=1
+   powershell -ExecutionPolicy Bypass -File .\scripts\verify-device.ps1
+   ```
+2. Cold boot through the bootloader:
+   ```powershell
+   & $ADB reboot bootloader
+   Start-Sleep -Seconds 15
+   & $FB reboot
+   # wait for sys.boot_completed=1
+   powershell -ExecutionPolicy Bypass -File .\scripts\verify-device.ps1
+   ```
+
+**Stop if:**
+
+- `/metadata` shows `tmpfs`;
+- `ManagedProvisioning` or a device owner is present;
+- either reboot lands in recovery;
+- the verifier reports FAIL.
+
+**Gate 5:** first boot + normal reboot + cold boot all pass verification.
+
+---
+
+## 10. Phase 6 — handoff
+
+1. Leave the tablet at the Google setup wizard unless the user asks otherwise.
+2. If the user wants Google apps, they must sign in; choose **"Don't copy"** if
+   asked about restoring a backup.
+3. Do not install Lawnchair/icon packs/extra apps unless asked. The tested unit
+   keeps the stock crDroid UI.
+4. Tell the user:
+   - updates are manual (no OTA);
+   - a factory reset keeps MDM removed but erases data;
+   - do not erase `metadata` or run `fastboot -w` casually;
+   - banking/UPI/DRM may not work (GSI limit);
+   - keep a backup.
+
+**Gate 6:** user informed; tablet usable.
+
+---
+
+## 11. Failure handling
+
+| Symptom | Meaning | Action |
+|---|---|---|
+| Recovery: "Can't load Android system. Your data may be corrupt." | `/metadata` is tmpfs or raw | Re-flash the **hardened** image; if already flashed, `fastboot format:f2fs metadata` in fastbootd, reboot, then re-verify |
+| `/metadata` mounts as `tmpfs` | Metadata fix missing or first-stage mount failed | Check `debugfs -R 'cat /system/etc/00-fix-metadata.sh'` in the flashed image; rebuild |
+| `ManagedProvisioning` still listed | Wrong image or patch not applied | Rebuild with the script; do not use `pm disable` |
+| Device owner still present | MDM already enrolled in `/data` | Wipe data + flash the hardened image |
+| `fastboot fetch` fails | Unsupported by bootloader | Do not chase it; not needed |
+| `adb shell` dies in recovery | Broken recovery adbd | Use fastbootd, not recovery |
+| `fastboot -w` says raw not supported | Expected for metadata | Continue; the fix handles it |
+| Flash fails with "partition size" | Image larger than `system_<slot>` | Resize in fastbootd, then retry once |
+| Boot hangs > 6 minutes | Something is wrong | Capture `adb logcat` if available; otherwise re-flash and verify |
+| `verifiedbootstate=orange` | Unlocked bootloader | Not fatal; check `veritymode` and MDM/metadata instead |
+
+If a gate fails twice, **stop** and report the exact command, output, and
+device state. Do not invent a new procedure.
+
+---
+
+## 12. Reporting template
+
+```text
+Device: LAVA LT4901 (serial not recorded), slot <a|b>
+Source: crDroid-12.12-GSI_treble_arm64-ab-GAPPS-20260922.img.xz
+SHA256 xz: <hash> (match/mismatch)
+SHA256 img: <hash> (match/mismatch)
+Build: scripts/build-hardened-image.sh -> <out> (PASS/FAIL)
+  ManagedProvisioning removed: yes/no
+  overlay removed: yes/no
+  hosts blocks: yes/no
+  metadata fix: yes/no
+  e2fsck: clean/errors
+Flash: system_<slot> (OK/FAIL), wipe: yes/no
+Boot 1: sys.boot_completed=<0|1>
+  /metadata: <mount line>
+  /data: <mount line>
+  MDM path: <empty|...>
+  device owner: <empty|...>
+  veritymode: <...>
+Reboot: PASS/FAIL
+Cold boot: PASS/FAIL
+Handoff: setup wizard / user state
+Notes: ...
+```
+
+---
+
+## 13. Quick command reference
+
+```powershell
+# tools
+$ADB = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+$FB  = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\fastboot.exe"
+
+# device
+& $ADB devices -l
+& $ADB shell getprop ro.product.device
+& $ADB shell getprop sys.boot_completed
+
+# fastbootd
+& $ADB reboot fastboot
+& $FB devices
+& $FB getvar current-slot
+& $FB getvar unlocked
+& $FB getvar partition-size:system_b
+
+# flash (slot b example)
+& $FB flash system_b .\os\crDroid-clean.img
+& $FB -w
+& $FB reboot
+
+# emergency metadata format (fastbootd)
+& $FB format:f2fs metadata
+& $FB reboot
+```
+
+```sh
+# image build / inspection (WSL Alpine)
+sh scripts/build-hardened-image.sh SRC.img OUT.img
+debugfs -R 'stat /system/priv-app/ManagedProvisioning/ManagedProvisioning.apk' OUT.img
+debugfs -R 'cat /system/etc/hosts' OUT.img | grep zero-touch
+debugfs -R 'cat /system/etc/00-fix-metadata.sh' OUT.img | grep make_f2fs
+e2fsck -fn OUT.img
+```

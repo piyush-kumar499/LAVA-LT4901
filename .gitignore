@@ -1,0 +1,51 @@
+# --- source images and build outputs (download/build them yourself) ---------
+os/
+*.img
+*.img.xz
+*.xz
+
+# --- local session artifacts (not part of the install kit) ------------------
+apk/
+screenshots/
+etar_src/
+prefs/
+bootcap/
+tools/
+
+# --- generated logs, dumps, and screenshots ---------------------------------
+*.log
+*.png
+lpdump*.txt
+firstboot-encryption-log.txt
+packages.csv
+ui-now.xml
+usb-fix.log
+wallpaper*
+
+# --- one-off scripts from the original session ------------------------------
+01-inspect.ps1
+adb-check.ps1
+fix-usb-adb-guid.ps1
+install-from-play.ps1
+restore-stock-apps.ps1
+make-wallpaper.cs
+
+# --- editor / OS noise ------------------------------------------------------
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# --- keep the actual kit ----------------------------------------------------
+!README.md
+!AGENT.md
+!SUMMARY.md
+!CHECKSUMS.txt
+!LICENSE
+!docs/
+!docs/**
+!resources/
+!resources/**
+!scripts/
+!scripts/**
