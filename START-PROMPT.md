@@ -28,7 +28,7 @@ in fastbootd, and rebooting/cold-booting for verification. This is my explicit
 consent to erase data.
 
 READ FIRST
-Read README.md, AGENT.md, docs/01 through docs/10, and resources/*. AGENT.md is
+Read README.md, AGENT.md, docs/01 through docs/11, and resources/*. AGENT.md is
 the contract; its safety gates override this prompt if they conflict.
 
 DEVICE
@@ -79,6 +79,16 @@ After the three boot tests pass:
 - Leave the tablet at the setup wizard. Choose "Don't copy" if asked about a
   backup.
 
+POST-SETUP CLOCK (docs/11 - apply automatically, no flash)
+- Install Google Clock (com.google.android.deskclock, free, Play Store).
+- Disable the stock clock: pm disable-user --user 0 com.android.deskclock
+  (never uninstall it; check dumpsys alarm for pending alarms first and ask me
+  if there are any).
+- Verify only Google Clock is enabled and its 5 widgets are listed.
+- Do NOT install widget-host apps (KWGT/KLWP and packs, n0widgets, Nothing
+  widgets): tried and removed, and Play blocks the Nothing/Something OS apps on
+  this device.
+
 STOP ONLY IF
 - the model is not LT4901, or the bootloader is locked;
 - a hash/verification gate fails;
@@ -87,7 +97,7 @@ STOP ONLY IF
 Otherwise do not stop for intermediate confirmations.
 
 DO NOT
-- install extra apps, launchers, icon packs, or root;
+- install extra apps, launchers, icon packs, widget hosts, or root;
 - relock the bootloader;
 - accept an OTA;
 - claim more than you verified.
@@ -100,7 +110,7 @@ PASS/WARN/FAIL per area, remaining physical tests, and any fix you applied.
 ## One-line version
 
 ```text
-Clone https://github.com/piyush-kumar499/LAVA-LT4901.git and install the hardened crDroid 12.12 GSI on my LAVA LT4901 end-to-end. Read README.md, AGENT.md, and docs/01-10. I authorize the download, build, data wipe, fastbootd flash of system_<slot> only, and the three boot verifications. Then run the docs/09 audit and the docs/10 physical checklist, fix any fixable defect, and report. Stop only on a failed safety gate. Do not install extra apps or launchers.
+Clone https://github.com/piyush-kumar499/LAVA-LT4901.git and install the hardened crDroid 12.12 GSI on my LAVA LT4901 end-to-end. Read README.md, AGENT.md, and docs/01-11. I authorize the download, build, data wipe, fastbootd flash of system_<slot> only, and the three boot verifications. Then run the docs/09 audit, the docs/10 physical checklist, and the docs/11 clock step (install Google Clock, disable the stock clock), fix any fixable defect, and report. Stop only on a failed safety gate. Do not install extra apps, launchers, or widget hosts.
 ```
 
 ## Notes for the human

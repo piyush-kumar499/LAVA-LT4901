@@ -3,7 +3,7 @@
 > **Historical log, not instructions.** Sections 1–8 describe earlier UI
 > experiments (launchers, calendar, icon packs) that were **later reverted**.
 > The final decision is the stock crDroid UI with no extra launcher or apps.
-> For installation, follow `README.md`, `AGENT.md`, and `docs/01`-`docs/10`.
+> For installation, follow `README.md`, `AGENT.md`, and `docs/01`-`docs/11`.
 > Sections 9–11 are the relevant MDM-removal and boot-loop-fix history.
 
 Device: MediaTek tablet, `TrebleDroid vanilla` ROM, Android 15 (SDK 35), arm64-v8a,
@@ -257,3 +257,31 @@ failing with `INSTALL_FAILED_SHARED_USER_INCOMPATIBLE` again.
   finish (Wi-Fi / optional Google account; choose "Don't copy" if prompted).
 - The device is otherwise final: hardened GSI with `ManagedProvisioning` removed
   and zero-touch hosts blocked, and the `/metadata` boot fix in place.
+
+## 12. Clock replacement, widget cleanup, storage cleanup (2026-12-04)
+
+- **Clock.** The stock AOSP clock (`com.android.deskclock`, `/system/product/app/DeskClock`)
+  has only 2 widgets. Installed **Google Clock 9.3** (`com.google.android.deskclock`,
+  free, Play Store), which has 5: Analog, Digital, Digital (stacked), World clock,
+  Stopwatch. The stock clock was **disabled, not uninstalled**:
+  `pm disable-user --user 0 com.android.deskclock`. No alarms were pending.
+  Its home-screen widget is removed by the disable; the Google Clock widget is
+  added from the launcher picker. Full procedure and rollback: `docs/11`.
+- **Widget apps: rejected.** Installed while testing, then removed at the user's
+  request: `org.kustom.widget` (KWGT), `com.n0white.n0widgets`, One4KWGT Ultimate,
+  Feast KWGT. The official Nothing apps (`com.nothing.hearthstone`,
+  `com.nothing.weather`, `com.nothing.communitywidgets`) and Something OS Widgets
+  (`com.dci.dev.somethingwidgets`) are **blocked by Play's device targeting**
+  ("Your device isn't compatible with this version"); no reputable mirror carries
+  the last one, so no sideload. Every "Nothing" KWGT pack is paid and many need
+  KWGT Pro. Final decision: no widget hosts, stock Launcher3 stays.
+- **Cleanup (safe).** Tablet: `pm trim-caches 900G` -> about 0.4 GB freed
+  (15 GB -> 14 GB used) with `/data` unchanged. PC: agent scratch in
+  `%TEMP%\opencode`, other `%TEMP%` entries, `~\.gradle\caches`, and Android
+  Studio `caches`/`index`/`log` -> about **5.45 GB** freed (30.74 -> 36.19 GB on
+  C:). Never deleted: `/data`, `/metadata`, personal media, platform-tools, the
+  Gradle wrapper, Android Studio settings, or this repository.
+- Verification: `pm list packages -e | findstr deskclock` shows only the Google
+  package; the stock package is in `pm list packages -d`; Google Clock exposes
+  5 widget providers; no KWGT/widget packages remain; system stays bootable
+  (the change is not boot-critical).

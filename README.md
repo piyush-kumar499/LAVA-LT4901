@@ -26,6 +26,7 @@ government/MDM ("Halo") zero-touch provisioning, and fix the second-boot
 | Boot loop | Fixed; verified through wipe → boot → reboot → cold boot |
 | Verified boot | `verifiedbootstate=green`, `veritymode=enforcing` |
 | Root | Not available (user build, `ro.debuggable=0`) |
+| Clock | Google Clock 9.3 installed; stock DeskClock disabled (`docs/11`) |
 | Updates | Manual only; no OTA (see `docs/06-updates-and-maintenance.md`) |
 
 ## The two problems this repo solves
@@ -73,6 +74,7 @@ reset and `fastboot -w`.
 | `docs/08-flashing-another-unit.md` | Flashing a second LT4901: slot, `/data` history, USB, MDM, first-boot noise |
 | `docs/09-feature-test-report.md` | Feature audit: PASS/WARN/FAIL, evidence, fixable vs GSI/vendor limit |
 | `docs/10-physical-test-checklist.md` | Hands-on checklist for camera, touch, mic, charging, SIM, USB, cast |
+| `docs/11-post-setup-clock-and-cleanup.md` | Google Clock replacement, rejected widget apps, safe cache/temp cleanup |
 | `resources/device-facts.md` | Full device/property/partition reference |
 | `resources/gsi-download.md` | Exact upstream release, URLs, SHA-256 |
 | `resources/00-fix-metadata.sh` | The boot-loop fix that gets written into the image |
@@ -147,7 +149,7 @@ in fastbootd, and rebooting/cold-booting for verification. This is my explicit
 consent to erase data.
 
 READ FIRST
-Read README.md, AGENT.md, docs/01 through docs/10, and resources/*. AGENT.md is
+Read README.md, AGENT.md, docs/01 through docs/11, and resources/*. AGENT.md is
 the contract; its safety gates override this prompt if they conflict.
 
 DEVICE
@@ -198,6 +200,16 @@ After the three boot tests pass:
 - Leave the tablet at the setup wizard. Choose "Don't copy" if asked about a
   backup.
 
+POST-SETUP CLOCK (docs/11 - apply automatically, no flash)
+- Install Google Clock (com.google.android.deskclock, free, Play Store).
+- Disable the stock clock: pm disable-user --user 0 com.android.deskclock
+  (never uninstall it; check dumpsys alarm for pending alarms first and ask me
+  if there are any).
+- Verify only Google Clock is enabled and its 5 widgets are listed.
+- Do NOT install widget-host apps (KWGT/KLWP and packs, n0widgets, Nothing
+  widgets): tried and removed, and Play blocks the Nothing/Something OS apps on
+  this device.
+
 STOP ONLY IF
 - the model is not LT4901, or the bootloader is locked;
 - a hash/verification gate fails;
@@ -206,7 +218,7 @@ STOP ONLY IF
 Otherwise do not stop for intermediate confirmations.
 
 DO NOT
-- install extra apps, launchers, icon packs, or root;
+- install extra apps, launchers, icon packs, widget hosts, or root;
 - relock the bootloader;
 - accept an OTA;
 - claim more than you verified.

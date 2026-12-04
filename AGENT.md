@@ -39,6 +39,13 @@ Produce a LAVA LT4901 that:
 - Never run `fastboot -w`, `fastboot erase userdata`, or
   `fastboot erase metadata` without explicit user consent: data is erased.
 - Never install Lawnchair, icon packs, or extra apps unless the user asks.
+- Never install widget-host apps (KWGT/KLWP and packs, n0widgets, Feast KWGT) on
+  this unit without a fresh, explicit request from the user, and never add a
+  second launcher. They were tried and removed; the official Nothing apps are
+  blocked by Play's device targeting. See `docs/11`.
+- Never "clean up" by deleting `/data`, `/metadata`, `/sdcard` user media, system
+  packages, or running `fastboot -w` / `pm clear` on system apps. Cache trim and
+  temp files only (`docs/11`).
 - Never accept an OTA/"system update" on this setup. There is no supported OTA
   channel, and an update can reintroduce MDM.
 - Never claim "it will never fail". Report exactly what was verified.
@@ -52,6 +59,8 @@ Produce a LAVA LT4901 that:
 - Flash only `system_<current-slot>` in **fastbootd**.
 - Wipe data for a clean install (recommended and tested).
 - Verify after the first boot, after a normal reboot, and after a cold boot.
+- Apply the post-setup phase in `docs/11`: install Google Clock and disable the
+  stock `com.android.deskclock` (5 widgets instead of 2). Reversible.
 - Record every command and its output in the final report.
 
 ---
@@ -82,7 +91,7 @@ Linux/macOS: `adb` and `fastboot` from `platform-tools` on `PATH`.
 
 ## 4. Phase 0 — pre-flight and consent
 
-1. Read `README.md`, `START-PROMPT.md`, `docs/01`-`docs/10`, and the resources.
+1. Read `README.md`, `START-PROMPT.md`, `docs/01`-`docs/11`, and the resources.
    Do not proceed on a summary alone. If the user pasted `START-PROMPT.md`, it
    is explicit consent to download, build, wipe, flash, and verify in one run;
    do not ask for the same confirmation again.
@@ -472,8 +481,21 @@ Then the two boot tests:
      never flash `vendor`/`system_ext`/`preloader` to work around one.
    - If a physical test reveals a real defect that needs a new image, report it
      and stop before flashing anything.
+6. Post-setup clock (`docs/11`) — apply automatically, it does not need a flash:
+   - Confirm no pending alarms in `com.android.deskclock`
+     (`dumpsys alarm | findstr com.android.deskclock`). If any exist, ask first.
+   - Install **Google Clock** (`com.google.android.deskclock`, free, Play Store).
+   - Disable the stock clock: `pm disable-user --user 0 com.android.deskclock`.
+   - Verify: only Google Clock is enabled, and
+     `dumpsys appwidget | findstr com.google.android.deskclock/` lists at least
+     5 widgets.
+   - The stock home-screen clock widget is removed by the disable; the user adds
+     the Google Clock widget from the picker. Do not install widget-host apps.
+   - Optional cleanup only if the user asks: `pm trim-caches 900G` on the tablet
+     and temp/build caches on the PC, following the safe/never lists in
+     `docs/11`. Never delete user media or system data.
 
-**Gate 6:** user informed; tablet usable; feature audit reported.
+**Gate 6:** user informed; tablet usable; clock replaced; feature audit reported.
 
 ---
 
@@ -523,6 +545,8 @@ Boot 1: sys.boot_completed=<0|1>
   veritymode: <...>
 Reboot: PASS/FAIL
 Cold boot: PASS/FAIL
+Clock: Google Clock <version>; stock disabled: yes/no; widgets: <n>
+Cleanup: <MB/GB> reclaimed (device / PC), or "skipped"
 Handoff: setup wizard / user state
 Feature audit (docs/09): PASS/WARN/FAIL/LIMIT per area
   <area>: <result> - <note>
