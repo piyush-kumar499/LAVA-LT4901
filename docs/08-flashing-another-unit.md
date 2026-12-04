@@ -43,7 +43,7 @@ That is a charge-only USB state, not a driver crash. Fix it on the tablet:
 4. If still invisible, reboot the tablet with the cable attached and unlock it
    once.
 
-`fix-usb-adb-guid.ps1` (run elevated) registers the ADB interface GUID on the
+`scripts\fix-usb-adb-guid.ps1` (run elevated) registers the ADB interface GUID on the
 WinUSB node; it now auto-detects the unit's serial (`-Serial` if several are
 connected). It only helps when the device node exists at all.
 

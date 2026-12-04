@@ -218,7 +218,7 @@ Fix, on the tablet:
 4. If it is still invisible, reboot the tablet with the cable attached, then
    unlock once.
 
-On Windows, run `fix-usb-adb-guid.ps1` elevated to register the ADB interface
+On Windows, run `scripts\fix-usb-adb-guid.ps1` elevated to register the ADB interface
 GUID on the WinUSB node (it auto-detects the unit's serial; add `-Serial` if
 several are connected). It only helps when the device node exists at all.
 

@@ -29,6 +29,7 @@ a66ba59a5bb4ea19beafdb63ac75e186644b7ca75fddcac1a455c9727f00fcd3  scripts/check-
 2444f96332a07bd7a5c6935032355ac71312b919b1b6ac3fe46cb15ed2e3cd2f  scripts/download-gsi.ps1
 391a53516c9e7ce85e60870695b4c2d5b3622ab96d25c54b4ed378b9d0baa3e4  scripts/flash-hardened.ps1
 5798ff13c432abad304808aeada7e295b93cf21393507f3aa54dd0353e3ca361  scripts/verify-device.ps1
+c80425a4ea52c305366f1912ccdb87710df451ee184a7aed8378237554abb2c1  scripts/fix-usb-adb-guid.ps1
 
 # Verify the shipped files on Linux/WSL (skips the "not shipped" entries):
 #   grep -E '^[0-9a-f]{64}  (resources|scripts)/' CHECKSUMS.txt | sha256sum -c -

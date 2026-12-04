@@ -25,7 +25,6 @@ wallpaper*
 # --- one-off scripts from the original session ------------------------------
 01-inspect.ps1
 adb-check.ps1
-fix-usb-adb-guid.ps1
 install-from-play.ps1
 restore-stock-apps.ps1
 make-wallpaper.cs
