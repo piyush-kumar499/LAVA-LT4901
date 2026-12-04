@@ -391,7 +391,9 @@ It must report PASS for:
 - `dumpsys media.audio_policy` loads the XML config (the audioserver/sysbta policy fix is active)
 - `/system/etc/init/disable-sysbta.rc` contains the late
   `on property:persist.bluetooth.system_audio_hal.enabled=true` trigger
-- `/system/build.prop` sets `persist.bluetooth.system_audio_hal.enabled=0000`
+- the vendor BT audio provider factory (`IBluetoothAudioProviderFactory/default`)
+  is registered (`service list`; `/system/build.prop` is root-only on this image
+  and is not read)
 - after connecting Bluetooth earbuds: `logcat -b all` shows the stack querying
   `IBluetoothAudioProviderFactory/default` (in the **device** VINTF manifest) and
   `startSession` landing in the **vendor audio HAL** process — not `/sysbta` /
@@ -410,8 +412,8 @@ Manual checks:
 # expected: Config source: /system/etc/audio_policy_configuration_a2dp_offload_disabled.xml
 & $ADB shell "cat /system/etc/init/disable-sysbta.rc"
 # expected: on property:persist.bluetooth.system_audio_hal.enabled=true
-& $ADB shell "grep system_audio_hal /system/build.prop"
-# expected: persist.bluetooth.system_audio_hal.enabled=0000
+& $ADB shell "service list" | Select-String "IBluetoothAudioProviderFactory/default"
+# expected: ...IBluetoothAudioProviderFactory/default...
 & $ADB logcat -d -b all | Select-String "IBluetoothAudioProviderFactory"
 # expected (after connecting the earbuds):
 #   I servicemanager: Caller(pid=...) Found android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/default in device VINTF manifest.
@@ -459,8 +461,19 @@ Then the two boot tests:
    - do not erase `metadata` or run `fastboot -w` casually;
    - banking/UPI/DRM may not work (GSI limit);
    - keep a backup.
+5. Feature audit (`docs/09` and `docs/10`):
+   - Run the read-only diagnostics in `docs/09-feature-test-report.md`; restore
+     any rotation/brightness/Night Light setting you changed.
+   - Ask the user to run `docs/10-physical-test-checklist.md` for camera, face
+     unlock, mic, charging, hotspot, MTP/OTG, SIM, cast, and the soak test;
+     wait for their PASS/WARN/FAIL rows.
+   - Fix defects that are fixable in this repo's scripts/docs. Do not try to
+     patch GSI/vendor/hardware limits (`docs/07`, `docs/09` section 21), and
+     never flash `vendor`/`system_ext`/`preloader` to work around one.
+   - If a physical test reveals a real defect that needs a new image, report it
+     and stop before flashing anything.
 
-**Gate 6:** user informed; tablet usable.
+**Gate 6:** user informed; tablet usable; feature audit reported.
 
 ---
 
@@ -511,6 +524,10 @@ Boot 1: sys.boot_completed=<0|1>
 Reboot: PASS/FAIL
 Cold boot: PASS/FAIL
 Handoff: setup wizard / user state
+Feature audit (docs/09): PASS/WARN/FAIL/LIMIT per area
+  <area>: <result> - <note>
+Physical tests (docs/10): <rows or "pending user">
+Fixes applied: <files/commits or "none">
 Notes: ...
 ```
 
