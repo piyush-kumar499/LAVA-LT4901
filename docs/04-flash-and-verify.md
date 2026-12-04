@@ -11,6 +11,10 @@ backup before starting.
 - Tablet charged (at least 50%).
 - USB cable connected directly to the PC.
 
+> Flashing a **different** LT4901 unit? Read `docs/08-flashing-another-unit.md`
+> first: the slot, `/data` history, MDM state and USB mode can differ per unit.
+> When several devices are connected, pass `-Serial <serial>` to the scripts.
+
 ## 2. Enter fastbootd
 
 From Android:

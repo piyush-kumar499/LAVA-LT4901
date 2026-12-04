@@ -12,6 +12,9 @@ have.
 | Boot loop, recovery after second boot | stale unpatched GSI | Flash the hardened image; wipe |
 | `ManagedProvisioning` still in `pm list packages` | wrong image / patch not applied | Rebuild; never use `pm disable` as the fix |
 | Device owner present | MDM already enrolled in `/data` | Wipe data + flash hardened image |
+| `adb devices` empty but Windows shows the "Android" composite | charge-only USB mode or USB debugging off | Fix on the tablet: unlock, USB notification → File Transfer, re-enable USB debugging, accept RSA; reboot with cable attached (see "USB device disappears" below) |
+| Flash script dies "multiple devices connected" | another adb/fastboot device is attached | pass `-Serial <serial>` |
+| First boot: audio service restarts or "Could not register sysbta" | expected sysbta property correction / unqueried HAL service | No action; only `initSessionType ... is not ready` from the MTK HAL is the bug |
 | Setup wizard enrolls MDM again | unpatched system image | Rebuild with `ManagedProvisioning` removed |
 | `adb shell` in recovery crashes | broken recovery adbd | Use fastbootd; do not use recovery |
 | `fastboot fetch` fails | bootloader does not implement it | Not needed; use adb/fastboot |
@@ -195,6 +198,29 @@ What matters:
 - `/metadata` is a real f2fs block device;
 - no MDM/device owner;
 - the two reboot tests pass.
+
+## USB device disappears (charge-only)
+
+Symptom: `adb devices` and `fastboot devices` show nothing, while Windows shows
+a MediaTek "Android" composite (`USB\VID_0E8D&PID_201C\<serial>`) with status OK
+but no ADB/MTP child interfaces. This happened on the test unit mid-session.
+
+Cause: the tablet is in charge-only USB mode (or USB debugging was switched
+off), not a driver failure.
+
+Fix, on the tablet:
+
+1. Unlock the screen.
+2. Pull down the notification shade, tap the USB notification, switch to
+   **File Transfer** (or "USB debugging" if offered).
+3. If USB debugging was toggled off, re-enable it in Developer options and
+   accept the RSA prompt.
+4. If it is still invisible, reboot the tablet with the cable attached, then
+   unlock once.
+
+On Windows, run `fix-usb-adb-guid.ps1` elevated to register the ADB interface
+GUID on the WinUSB node (it auto-detects the unit's serial; add `-Serial` if
+several are connected). It only helps when the device node exists at all.
 
 ## First boot hangs
 

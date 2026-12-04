@@ -7,6 +7,9 @@
 # The script only ever writes system_<current-slot>. It never flashes boot,
 # vendor, vbmeta, preloader, or any other partition.
 #
+# Works on any LAVA LT4901: the slot is read from the device. Pass -Serial when
+# more than one adb/fastboot device is connected (see docs/08).
+#
 # WARNING: -Wipe erases all user data on the tablet. Without -Yes you must type
 # WIPE to confirm.
 
@@ -22,6 +25,10 @@ param(
 
     # Optional: a or b. Default: read current-slot from the device.
     [string]$Slot = "",
+
+    # Optional: target a specific device when more than one is connected.
+    # Default: auto-select when exactly one adb/fastboot device is visible.
+    [string]$Serial = "",
 
     [string]$Adb = "",
     [string]$Fastboot = ""
@@ -82,7 +89,7 @@ function Wait-Fastboot([string]$Exe, [int]$Seconds = 90) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
         $r = Invoke-Native -Exe $Exe -Arguments @("devices") -AllowFail
-        if ($r.Text -match "(?m)^\S+\s+fastboot\s*$") { return $true }
+        if ($r.Text -match ("(?m)^" + [regex]::Escape($script:targetSerial) + "\s+fastboot\s*$")) { return $true }
         Start-Sleep -Seconds 2
     }
     return $false
@@ -92,7 +99,7 @@ function Wait-Android([string]$Exe, [int]$Seconds = 360) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
         $devices = (Invoke-Native -Exe $Exe -Arguments @("devices") -AllowFail).Text
-        if ($devices -match "(?m)^\S+\s+device\s*$") {
+        if ($devices -match ("(?m)^" + [regex]::Escape($script:targetSerial) + "\s+device\s*$")) {
             $boot = ((Invoke-Native -Exe $Exe -Arguments @("shell", "getprop", "sys.boot_completed") -AllowFail).Text).Trim()
             if ($boot -eq "1") { return $true }
         }
@@ -121,7 +128,7 @@ Say ("  size:     " + $imageSize + " bytes")
 if ($imageSize -ne 3230326784) {
     Warn "image is not the tested 3,230,326,784-byte size; make sure it is the right GSI"
 } else {
-    Ok "image size matches system_b on the tested unit"
+    Ok "image size matches the system partition on the tested unit"
 }
 
 $imageHash = (Get-FileHash -Algorithm SHA256 -Path $imagePath).Hash.ToLower()
@@ -143,10 +150,31 @@ if ($Wipe -and -not $Yes) {
 # --- get to fastbootd ----------------------------------------------------
 Step "1/6 device and fastbootd"
 
-$adbDevices = (Invoke-Native -Exe $adbPath -Arguments @("devices") -AllowFail).Text
-$fastbootDevices = (Invoke-Native -Exe $fbPath -Arguments @("devices") -AllowFail).Text
+# --- pick the target device ----------------------------------------------
+$adbList = (Invoke-Native -Exe $adbPath -Arguments @("devices") -AllowFail).Text
+$fbList = (Invoke-Native -Exe $fbPath -Arguments @("devices") -AllowFail).Text
+$adbSerials = @()
+foreach ($l in ($adbList -split "`n")) { if ($l -match '^(\S+)\s+device\s*$') { $adbSerials += $Matches[1] } }
+$fbSerials = @()
+foreach ($l in ($fbList -split "`n")) { if ($l -match '^(\S+)\s+fastboot\s*$') { $fbSerials += $Matches[1] } }
+$allSerials = @(@($adbSerials + $fbSerials) | Select-Object -Unique)
 
-if ($adbDevices -match "(?m)^\S+\s+device\s*$") {
+if ($Serial) {
+    if ($allSerials -notcontains $Serial) {
+        Die ("serial '" + $Serial + "' is not connected (adb: " + ($adbSerials -join ", ") + "; fastboot: " + ($fbSerials -join ", ") + ")")
+    }
+    $script:targetSerial = $Serial
+} elseif ($allSerials.Count -eq 1) {
+    $script:targetSerial = $allSerials[0]
+} elseif ($allSerials.Count -eq 0) {
+    Die "no adb or fastboot device. If the tablet is on: unlock it, open the USB notification and switch to File Transfer, re-enable USB debugging, accept the RSA prompt, then retry. If it vanished mid-session, see the 'USB device disappears' section in docs/05-troubleshooting.md."
+} else {
+    Die ("multiple devices connected (" + ($allSerials -join ", ") + "). Disconnect the others or pass -Serial <serial>.")
+}
+$env:ANDROID_SERIAL = $script:targetSerial
+Ok ("target device: " + $script:targetSerial)
+
+if ($adbSerials -contains $script:targetSerial) {
     $model = ((Invoke-Native -Exe $adbPath -Arguments @("shell", "getprop", "ro.product.device") -AllowFail).Text).Trim()
     if ($model -ne "LT4901") { Die "device model is '$model', expected LT4901. Refusing to flash." }
     Ok "device model is LT4901"
@@ -157,10 +185,10 @@ if ($adbDevices -match "(?m)^\S+\s+device\s*$") {
         Die "fastbootd did not appear. Reconnect USB, run 'adb reboot fastboot', and retry."
     }
     Ok "fastbootd is up"
-} elseif ($fastbootDevices -match "(?m)^\S+\s+fastboot\s*$") {
+} elseif ($fbSerials -contains $script:targetSerial) {
     Ok "device already in fastboot/fastbootd"
 } else {
-    Die "no adb or fastboot device. Connect the tablet, enable USB debugging, and retry."
+    Die "device vanished before flashing. Reconnect it and retry."
 }
 
 # If we are in the bootloader rather than fastbootd, switch to fastbootd.

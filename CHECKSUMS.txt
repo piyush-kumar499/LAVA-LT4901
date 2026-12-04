@@ -27,8 +27,8 @@ f8454295fdaffc6299631899da4891908e67ac4d4480c0a997780f9993d7fcc4  scripts/build-
 6147df00e887243cd328882a10e69c10dc14c06cdb40cbeb66b826b0e1f7c5a4  scripts/build-hardened-image.ps1
 a66ba59a5bb4ea19beafdb63ac75e186644b7ca75fddcac1a455c9727f00fcd3  scripts/check-prereqs.ps1
 2444f96332a07bd7a5c6935032355ac71312b919b1b6ac3fe46cb15ed2e3cd2f  scripts/download-gsi.ps1
-db8f29a9f0c74f23dfe1c896981d64d8497460b49961693d4ad2d73a8bf820a2  scripts/flash-hardened.ps1
-ec365b7318da331711f284f4f8ab1f4eb4c8fb41902cf526c1d65af6d96013bb  scripts/verify-device.ps1
+391a53516c9e7ce85e60870695b4c2d5b3622ab96d25c54b4ed378b9d0baa3e4  scripts/flash-hardened.ps1
+5798ff13c432abad304808aeada7e295b93cf21393507f3aa54dd0353e3ca361  scripts/verify-device.ps1
 
 # Verify the shipped files on Linux/WSL (skips the "not shipped" entries):
 #   grep -E '^[0-9a-f]{64}  (resources|scripts)/' CHECKSUMS.txt | sha256sum -c -

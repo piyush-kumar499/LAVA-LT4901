@@ -3,13 +3,15 @@
 # Usage:
 #   .\scripts\verify-device.ps1
 #   .\scripts\verify-device.ps1 -TimeoutSec 0     # do not wait for boot
+#   .\scripts\verify-device.ps1 -Serial <serial>  # when several devices are connected
 #
 # Exit code 0 = all checks pass, 1 = at least one check failed.
 
 [CmdletBinding()]
 param(
     [string]$Adb = "",
-    [int]$TimeoutSec = 300
+    [int]$TimeoutSec = 300,
+    [string]$Serial = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -60,6 +62,7 @@ if (-not $script:adbPath) {
     exit 1
 }
 Say ("  adb: " + $script:adbPath)
+if ($Serial) { $env:ANDROID_SERIAL = $Serial; Say ("  device: " + $Serial) }
 
 # --- wait for boot -------------------------------------------------------
 if ($TimeoutSec -gt 0) {
@@ -83,8 +86,16 @@ if ($TimeoutSec -gt 0) {
 }
 
 $devices = (Invoke-Adb -Arguments @("devices")).Text
-if ($devices -notmatch "(?m)^\S+\s+device\s*$") {
+$readySerials = @()
+foreach ($l in ($devices -split "`n")) { if ($l -match '^(\S+)\s+device\s*$') { $readySerials += $Matches[1] } }
+if ($readySerials.Count -eq 0) {
     Fail "no adb device (unauthorized or disconnected)"
+    Say ""
+    Say "RESULT: FAIL ($($script:fail) failure(s), $($script:warn) warning(s))"
+    exit 1
+}
+if (-not $Serial -and $readySerials.Count -gt 1) {
+    Fail ("multiple adb devices (" + ($readySerials -join ", ") + "); pass -Serial <serial>")
     Say ""
     Say "RESULT: FAIL ($($script:fail) failure(s), $($script:warn) warning(s))"
     exit 1
@@ -191,9 +202,25 @@ if ($apmDump -match "Config source:\s*(?<src>[^\r\n]*audio_policy_configuration[
     Warn "could not read the audio policy config source from dumpsys"
 }
 if ($apmDump -match "BT A2DP Out") {
-    Pass "audio policy exposes the sysbta BT A2DP ports"
+    Pass "audio policy exposes the BT A2DP ports"
 } else {
-    Fail "audio policy has no BT A2DP ports - the sysbta module is missing"
+    Fail "audio policy has no BT A2DP ports"
+}
+
+# The persisted sysbta property is corrected by a late trigger; verify it is
+# present on the flashed system (a dirty /data from a stock boot re-poisons it).
+$rc = Sh "cat /system/etc/init/disable-sysbta.rc"
+if ($rc -match "on property:persist\.bluetooth\.system_audio_hal\.enabled=true" -and
+    $rc -match "setprop persist\.bluetooth\.system_audio_hal\.enabled false") {
+    Pass "disable-sysbta.rc has the late property trigger"
+} else {
+    Fail "disable-sysbta.rc is missing the late trigger - a persisted sysbta=true would win every boot"
+}
+$buildProp = Sh "cat /system/build.prop"
+if ($buildProp -match "persist\.bluetooth\.system_audio_hal\.enabled=0000") {
+    Pass "build.prop sysbta default is 0000"
+} else {
+    Fail "build.prop does not set persist.bluetooth.system_audio_hal.enabled=0000"
 }
 
 # --- summary -------------------------------------------------------------

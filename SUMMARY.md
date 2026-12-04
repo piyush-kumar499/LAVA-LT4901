@@ -3,7 +3,7 @@
 > **Historical log, not instructions.** Sections 1–8 describe earlier UI
 > experiments (launchers, calendar, icon packs) that were **later reverted**.
 > The final decision is the stock crDroid UI with no extra launcher or apps.
-> For installation, follow `README.md`, `AGENT.md`, and `docs/01`–`docs/07`.
+> For installation, follow `README.md`, `AGENT.md`, and `docs/01`-`docs/08`.
 > Sections 9–11 are the relevant MDM-removal and boot-loop-fix history.
 
 Device: MediaTek tablet, `TrebleDroid vanilla` ROM, Android 15 (SDK 35), arm64-v8a,

@@ -82,7 +82,7 @@ Linux/macOS: `adb` and `fastboot` from `platform-tools` on `PATH`.
 
 ## 4. Phase 0 — pre-flight and consent
 
-1. Read `README.md`, `START-PROMPT.md`, `docs/01`–`docs/07`, and the resources.
+1. Read `README.md`, `START-PROMPT.md`, `docs/01`-`docs/08`, and the resources.
    Do not proceed on a summary alone. If the user pasted `START-PROMPT.md`, it
    is explicit consent to download, build, wipe, flash, and verify in one run;
    do not ask for the same confirmation again.
@@ -111,6 +111,14 @@ Linux/macOS: `adb` and `fastboot` from `platform-tools` on `PATH`.
 ## 5. Phase 1 — device identity
 
 Connect the tablet, enable USB debugging, accept the RSA prompt.
+
+> **Flashing a different LT4901 unit?** Read `docs/08-flashing-another-unit.md`
+> first. The image is identical, but the slot, `/data` history, MDM enrollment
+> and USB state can differ per unit.
+
+> If more than one adb/fastboot device is connected, every command must target
+> the right one. Pass `-Serial <serial>` to the scripts, or export
+> `ANDROID_SERIAL=<serial>` for manual commands.
 
 ```powershell
 & $ADB devices -l
@@ -273,20 +281,30 @@ powershell -ExecutionPolicy Bypass -File .\scripts\flash-hardened.ps1 `
   -Image .\os\crDroid-clean.img -Wipe -Yes
 ```
 
+On another unit the script auto-detects the serial and `current-slot` when
+exactly one device is connected; with several devices add `-Serial <serial>`.
+The per-unit differences are in `docs/08-flashing-another-unit.md`.
+
+If it reports **no adb or fastboot device** while the tablet is on, it is
+usually charge-only USB mode: unlock it, switch the USB notification to File
+Transfer, re-enable USB debugging, accept the RSA prompt, then retry
+(docs/05, "USB device disappears").
+
 `-Yes` skips the interactive `WIPE` prompt. Use it only after the user has
 consented (the `START-PROMPT.md` prompt counts as consent). Without `-Yes`, an
 agent can hang waiting for keyboard input.
 
 What it does:
 
-1. Verifies the device is `LT4901`.
-2. Reboots to fastbootd.
-3. Checks `unlocked: yes`.
-4. Reads `current-slot` and `partition-size:system_<slot>`.
-5. Resizes `system_<slot>` only if the image is larger than the partition.
-6. Flashes `system_<slot>`.
-7. Runs `fastboot -w` (with `-Wipe`).
-8. Reboots and waits for `sys.boot_completed=1`.
+1. Selects the target device (only one connected, or `-Serial <serial>`).
+2. Verifies the device is `LT4901`.
+3. Reboots to fastbootd.
+4. Checks `unlocked: yes`.
+5. Reads `current-slot` and `partition-size:system_<slot>`.
+6. Resizes `system_<slot>` only if the image is larger than the partition.
+7. Flashes `system_<slot>`.
+8. Runs `fastboot -w` (with `-Wipe`).
+9. Reboots and waits for `sys.boot_completed=1`.
 
 Manual equivalent:
 
@@ -312,6 +330,37 @@ Notes:
 - If the flash fails, stop. Do not try to flash `boot` or `vbmeta`.
 
 **Gate 4:** flash reports OK and the device reboots.
+
+### Flashing a second LT4901 unit
+
+The hardened image is unit-independent; only `/data` history and the physical
+device state differ. On every new unit, in order:
+
+1. **Serial / multiple devices.** The scripts auto-select when one device is
+   connected; pass `-Serial <serial>` otherwise.
+2. **Slot.** Read `current-slot`; never assume `b` (the script does this).
+3. **Unlock.** `unlocked: yes` is mandatory; never flash or relock otherwise.
+4. **`/data` history.**
+   - from another ROM or unknown → flash with `-Wipe`;
+   - from the stock crDroid GSI → the persisted poison
+     (`persist.bluetooth.system_audio_hal.enabled=true`) is corrected by
+     `disable-sysbta.rc` on first boot; no wipe needed for this fix;
+   - freshly wiped → nothing to correct.
+5. **MDM enrollment.** If the unit was ever enrolled, a dirty `/data` keeps the
+   device owner — wipe and confirm `dpm list-owners` is empty.
+6. **USB state.** If adb/fastboot cannot see a powered-on unit, it is usually
+   charge-only: unlock, USB notification → File Transfer, re-enable debugging,
+   accept RSA, reboot with the cable attached (docs/05).
+7. **Partition size.** The script resizes `system_<slot>` if needed; if the
+   resize fails, stop (super has no free space).
+8. **Expected first-boot noise** on a stock-GSI `/data`: two benign
+   audioserver/audio-hal restarts and `BtAudioAIDLServiceSystem: Could not
+   register sysbta` — normal, the service is never queried (docs/05).
+9. **Verify the Bluetooth path every time**, not only MDM/metadata: pair the
+   earbuds, play media, confirm `IBluetoothAudioProviderFactory/default` and
+   `startSession` in the vendor MTK HAL, then the wired-aux check.
+
+Full guide: `docs/08-flashing-another-unit.md`.
 
 ---
 
@@ -340,6 +389,9 @@ It must report PASS for:
 - no Halo/MDM/ManagedProvisioning packages
 - `ro.boot.veritymode=enforcing`
 - `dumpsys media.audio_policy` loads the XML config (the audioserver/sysbta policy fix is active)
+- `/system/etc/init/disable-sysbta.rc` contains the late
+  `on property:persist.bluetooth.system_audio_hal.enabled=true` trigger
+- `/system/build.prop` sets `persist.bluetooth.system_audio_hal.enabled=0000`
 - after connecting Bluetooth earbuds: `logcat -b all` shows the stack querying
   `IBluetoothAudioProviderFactory/default` (in the **device** VINTF manifest) and
   `startSession` landing in the **vendor audio HAL** process — not `/sysbta` /
@@ -356,6 +408,10 @@ Manual checks:
 & $ADB shell "getprop ro.boot.veritymode"
 & $ADB shell "dumpsys media.audio_policy | grep 'Config source'"
 # expected: Config source: /system/etc/audio_policy_configuration_a2dp_offload_disabled.xml
+& $ADB shell "cat /system/etc/init/disable-sysbta.rc"
+# expected: on property:persist.bluetooth.system_audio_hal.enabled=true
+& $ADB shell "grep system_audio_hal /system/build.prop"
+# expected: persist.bluetooth.system_audio_hal.enabled=0000
 & $ADB logcat -d -b all | Select-String "IBluetoothAudioProviderFactory"
 # expected (after connecting the earbuds):
 #   I servicemanager: Caller(pid=...) Found android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/default in device VINTF manifest.
@@ -422,6 +478,9 @@ Then the two boot tests:
 | Flash fails with "partition size" | Image larger than `system_<slot>` | Resize in fastbootd, then retry once |
 | Boot hangs > 6 minutes | Something is wrong | Capture `adb logcat` if available; otherwise re-flash and verify |
 | Earbuds connect but media stays on speaker | stack still queries `/sysbta` (persist property clobbered) | Confirm `/system/etc/init/disable-sysbta.rc` on the image has the `on property:...=true` late trigger; reboot once (init persists the correction); see docs/05 |
+| `adb devices` empty, but Windows shows the "Android" composite | charge-only USB mode (no ADB/MTP interface) or USB debugging off | Fix on the tablet: unlock, USB notification → File Transfer, re-enable USB debugging, accept RSA; reboot with cable attached (docs/05) |
+| Flash script dies "multiple devices connected" | another adb/fastboot device is attached | pass `-Serial <serial>` or disconnect the others |
+| First boot: audio service restarts, `Could not register sysbta` | expected sysbta property correction / unqueried HAL service | No action; only repeated `initSessionType ... is not ready` from the MTK HAL is the failure signature (docs/05) |
 | `verifiedbootstate=orange` | Unlocked bootloader | Not fatal; check `veritymode` and MDM/metadata instead |
 
 If a gate fails twice, **stop** and report the exact command, output, and
