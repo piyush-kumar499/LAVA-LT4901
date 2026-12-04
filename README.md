@@ -260,7 +260,11 @@ This is a **GSI on an unsupported device**. Expect:
 - Banking/UPI apps and some DRM/streaming apps to fail Play Integrity checks.
 - No OTA updates; every update is a manual re-flash and must be re-hardened.
 - No root.
-- Possible camera/DRM quirks from the stock Android 15 vendor.
+- Possible camera/DRM quirks from the stock Android 15 vendor. The rear
+  camera is fixed-focus, and its flash only fires in **Open Camera** — the
+  CameraX-based Aperture cannot drive the vendor LED.
+- The launcher runs with *Background blur depth* set to 0 (drawer/recents)
+  because the full blur was the main source of UI jank on this GPU.
 
 Details: `docs/07-known-limits.md`.
 

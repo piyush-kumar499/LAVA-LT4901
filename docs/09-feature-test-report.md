@@ -23,6 +23,11 @@ Legend:
 > a wrong service name, a self-inflicted `adb shell` SELinux denial, or an
 > inherent GSI/vendor limit. The only real defect found was in **our own**
 > verifier (it tried to read a root-only `build.prop`), which is fixed.
+>
+> Physical testing on 2026-12-04 added four reports: rear focus, still-capture
+> flash, charging/ETA, and UI smoothness. Rear focus and charging are
+> vendor/hardware limits; the flash is fixed by using **Open Camera**, and the
+> UI jank by the launcher's blur-depth setting. See §22.
 
 ---
 
@@ -39,17 +44,17 @@ Legend:
 | Wi-Fi | PASS | 5 GHz ch149, −46 dBm, 390 Mbps, WPA3; IPv4 + IPv6 |
 | Wi-Fi Direct / hotspot | PASS (HW) | p2p0/p2p1; `WIFI_FEATURE_MOBILE_HOTSPOT`; UI test pending |
 | Location / GPS | PASS (partial) | network+fused fix works; GNSS ready; outdoor fix pending |
-| Camera | PASS | 2 devices; back has flash; Aperture default app |
+| Camera | PASS / LIMIT | 2 devices; rear is fixed-focus; still-capture flash works in Open Camera, inert in Aperture |
 | Face unlock (Sense) | PASS (HW) | `co.aospa.sense`, face sensor registered; enroll test pending |
 | Fingerprint | LIMIT | no fingerprint hardware |
 | Telephony / SIM | LIMIT (untested) | no SIM inserted; IWLAN registration only |
 | USB (adb) | PASS | adb works; USB manager healthy |
 | USB MTP / OTG | PENDING | needs physical selection test |
 | Storage / SD | PASS / LIMIT | 48 GB `/data`; no external SD inserted |
-| Power / battery | PASS | 100 %, 26 °C, health good, 2946 mAh |
+| Power / battery | PASS / WARN | charges; vendor HAL reports 0 A max; ETA glitches near full |
 | Thermal | PASS | AIDL 3 HAL ready, status 0, no throttling |
 | DRM (Widevine) | PASS / LIMIT | `drm.drmManager` + widevine/clearkey factories; L1 keybox not provisioned |
-| Performance / memory | WARN | heavy app load; 6 % jank; zram in use |
+| Performance / memory | WARN (mitigated) | launcher blur depth 0 applied: app-drawer jank 33 % → 14.5 % |
 | Cast / print | PASS (print) / LIMIT (Miracast) | BuiltInPrintService present; no `wifi_display` |
 | Sensors | LIMIT | accelerometer only |
 | Crash / ANR / watchdog | PASS | 0 this boot; old watchdogs from a previous boot |
@@ -155,12 +160,14 @@ mismatch and is not worth patching the system image for.
 - `gps last location=null` only because the test was indoors with no GNSS
   request active. **Outdoor fix is a physical test** (see docs/10).
 
-## 9. Camera and face unlock — PASS
+## 9. Camera and face unlock — PASS / LIMIT
 
 - `Number of camera devices: 2`.
   - Device 0: back, `GC08A8_MIPI_RAW`, `hasFlashUnit:1`, orientation 90.
   - Device 1: front.
-- Default camera app resolves to `org.lineageos.aperture/.CameraActivity`.
+- Camera handler: `net.sourceforge.opencamera/.MainActivity` (Open Camera).
+  Aperture is installed but disabled for user 0 — it cannot fire this unit's
+  flash (§9.3); re-enable with `pm enable --user 0 org.lineageos.aperture`.
 - `co.aospa.sense` (AOSPA Sense, `versionName 16`) repeatedly opens device 1
   (front camera) — that is the face-unlock service, and it is alive.
 - `ro.face.sense_service=true`; `android.hardware.biometrics.face` declared;
@@ -181,6 +188,71 @@ This is the optional **camera extensions** library (HDR / night / bokeh
 extensions used by CameraX). The camera itself works. The GSI does not ship
 the vendor's `libcsextimpl.so`, and we must not flash `vendor`/`system_ext`.
 **LIMIT**, no fix without the vendor library.
+
+### 9.2 Rear camera is fixed-focus — LIMIT
+
+The rear module (`GC08A8_MIPI_RAW`) advertises `afAvailableModes =
+[OFF, AUTO, MACRO, CONTINUOUS_VIDEO, CONTINUOUS_PICTURE]`, but its
+`LENS_INFO_MINIMUM_FOCUS_DISTANCE` and `LENS_INFO_HYPERFOCAL_DISTANCE` are
+both **0.0**, which Camera2 defines as a fixed-focus lens. The front module
+(`GC05A2F_MIPI_RAW`, focal 2.33 mm) reports `afAvailableModes=[OFF]` and is
+fixed-focus as designed.
+
+Consequence: tap-to-focus runs but nothing moves; close-up/macro shots are
+soft. This is a vendor camera-HAL / module limit, not a GSI defect — the
+characteristics come from `/vendor`, which we do not modify.
+
+### 9.3 Flash — PASS with Open Camera, inert in Aperture (app choice)
+
+The LED itself is healthy. Toggling the Quick Settings **Flashlight** tile
+was verified live:
+
+```
+CameraService: Torch for camera id 0 turned on for client PID 2387
+StrobeDrvFlashlight: setOnOff(): on time(...)
+FL_MAIN: FLASH_IOC_SET_ONOFF: channel = 0; state = 1
+FlashlightController: dispatchModeChanged(true)
+```
+
+**Still-capture flash now works** with **Open Camera**
+(`net.sourceforge.opencamera` 1.56.2 — the camera app this project already
+documents; it was restored on 2026-12-04). With a rear-camera session open and
+flash set to **On**, pressing the shutter produced a real single flash burst,
+logged by the stock vendor HAL:
+
+```
+I FlashHal: [CAT][flash] setOnOff(): type:1 enable:1 scenario:4
+I FlashHal: setFlashOn(): duty(1), timeout(0), lt duty(-1), lt timeout(0).
+I StrobeDrvFlashlight: setOnOff(): enable(1).
+I FlashMgrM: [CAT][Event] FlashMode:2          <- flash ON for the capture
+...
+I FlashHal: setFlashOff().
+I StrobeDrvFlashlight: setOnOff(): enable(0).  <- off 273 ms later
+```
+
+The still (`IMG_20261204_115736.jpg`) was saved during that window. **Torch**
+mode works too (`FlashMode:4` + `FlashHal: setTorchLevel(): level(1)`). Both
+sets of lines come from `camerahalserver` — the stock vendor camera HAL — while
+Open Camera held camera 0. The owner confirmed the flash fires on the shutter,
+as it did in the stock LAVA app before the GSI.
+
+Open Camera is now the **only camera handler** (Aperture is disabled for user
+0, reversibly: `pm enable --user 0 org.lineageos.aperture`), so the camera
+shortcut and lock-screen camera open it directly instead of showing a chooser.
+
+Why Aperture's flash button does nothing: the rear camera advertises only
+`CONTROL_AE_AVAILABLE_MODES = [OFF, ON]` — no `ON_AUTO_FLASH` or
+`ON_ALWAYS_FLASH`. Aperture's CameraX still-capture path expects those AE flash
+modes; on this HAL the request never lights the LED. Open Camera uses the
+older, explicit path instead — `CONTROL_AE_MODE=ON` plus `FLASH_MODE=SINGLE` for a normal
+flash (and `FLASH_MODE=TORCH` for continuous light) — and the vendor HAL
+honours it. Flash **Auto** asks for `ON_AUTO_FLASH`, which this HAL does not
+list, so prefer **On** or **Torch** if Auto does not fire.
+
+This is not a GSI defect and needs no vendor-partition change. Keep Open
+Camera for flash photos; Aperture remains fine for flashless shots and video.
+
+Verdict: **PASS** with Open Camera; **LIMIT** in Aperture (app/HAL mismatch).
 
 ## 10. Biometrics and security — PASS
 
@@ -216,10 +288,26 @@ the vendor's `libcsextimpl.so`, and we must not flash `vendor`/`system_ext`.
 - Volumes: `private` and `emulated;0` only; **no external SD inserted**
   (no `mmcblk1`). Whether the LT4901 has a microSD slot is a physical check.
 
-## 14. Power, battery, thermal — PASS
+## 14. Power, battery, thermal — PASS / WARN
 
 - Battery: 100 %, 26.0 °C, health 2 (good), 4288–4305 mV, design 2946 mAh,
   USB powered.
+- Charging rig: during the audit the tablet was on a **PC USB data port**
+  (SDP, 500 mA class), not a wall charger. Net charge current was ~180 mA:
+  `charge_counter` went 2 857 620 → 2 887 080 µAh (97 → 98 %) in ~10 min.
+  `dumpsys battery` showed `USB powered: true`, `AC powered: false`, and the
+  charger node reported `USB_TYPE ... [SDP] ...`.
+- The vendor health HAL does not populate the charge limits:
+  `Max charging current: 0`, `Max charging voltage: 0`,
+  `input_current_limit=-1`, `constant_charge_current_max=-1`. Cosmetic only;
+  charging itself works.
+- The charge-time estimate is derived from the noisy fuel gauge. At 97 % the
+  kernel reported `POWER_SUPPLY_TIME_TO_FULL_NOW=4299`; the framework value
+  (`settings get global time_to_full_millis`) later settled at
+  **2 271 000 ms (~38 min)**, which is sensible for the SDP rate. The
+  user-reported "3 days to full" is the estimator reacting to a near-zero
+  or sign-flipped `current_now` / `charge_counter` delta near full charge; it
+  is transient, not a charging fault. Re-test with the wall charger.
 - Doze: light + deep enabled; state ACTIVE while charging.
 - Thermal: `ThermalHAL AIDL 3 connected: yes`, `HAL Ready: true`,
   `Thermal Status: 0` (NONE). CPU/GPU/SOC 43–48 °C, battery 26 °C,
@@ -241,17 +329,69 @@ the vendor's `libcsextimpl.so`, and we must not flash `vendor`/`system_ext`.
   provisioned**; expect L3/SD playback for Netflix-class apps. Vendor/DRM
   limit, already covered by `docs/07`.
 
-## 16. Performance and memory — WARN
+## 16. Performance and memory — WARN (mitigated: launcher blur depth 0)
 
-- Load average ~15–17 at test time, driven by `com.instagram.android`
-  (113–219 % CPU, ~600 MB RSS) in the foreground.
-- `dumpsys gfxinfo`: 24 326 frames, **6.14 % janky** (legacy 19.31 %);
-  90th percentile 36 ms. A third window showed 14.7 % jank under load.
-- Memory: total 3.83 GB, free 1.70 GB, used 2.85 GB; zram holds 1.26 GB of
-  swap in 402 MB physical (2.1 GB total swap).
-- Verdict: expected for a 3.8 GB device running a heavy social app. Not an OS
-  defect. Recommendation: restrict Instagram background activity / battery
-  optimization. Watch zram if more apps are added.
+Reported symptom: the UI feels laggy even though apps open and run quickly.
+The controlled test confirms it and isolates the cause.
+
+- **Load average is misleading here.** `/proc/loadavg` sat at 15–17, but
+  most of that is permanent MTK kernel threads parked in `D` state
+  (`hang_detect`, `wdtk-0..7`, `cmdq_buffer_usage`, `disp_echk`,
+  `qos_ipi_recv`, `ccci_poll`, `ipi_cpu_dvfs_rtask`). Real CPU use was only
+  ~14–18 % of the 8 cores (`top`: 81 % user + 61 % sys of 800 %). Do not
+  treat loadavg as a CPU problem on this SoC.
+- **Background blur is the real cost.**
+  `ro.surface_flinger.supports_background_blur=1` and
+  `disable_window_blurs=0`. A/B test on the launcher, same swipe sequence
+  (4× app-drawer open/close, stats reset each run):
+
+  | Window blurs | Frames | Janky | 50th | 90th | 99th | Missed vsync |
+  |---|---|---|---|---|---|---|
+  | Enabled (`0`) | 309 | **35.9 %** | 40 ms | 77 ms | 133 ms | 20 |
+  | Disabled (`1`) | 348 | **13.8 %** | 23 ms | 40 ms | 53 ms | 2 |
+
+  Disabling blurs cuts jank by ~2.6× and halves the median frame time. The
+  setting is reversible and is exposed in Developer options as **Disable
+  window blurs**; the equivalent command is
+  `adb shell settings put global disable_window_blurs 1`.
+- **Targeted fix applied (2026-12-04): the launcher's own blur depth.** The
+  launcher setting *Background blur depth* (`pref_blur_depth`, default 30)
+  blurs only the app drawer and recents backdrop. Setting it to `0` removes
+  the per-frame blur there while the notification shade keeps its blur. Same
+  4× app-drawer open/close test, stats reset each run:
+
+  | Launcher blur depth | HWUI renderer | Frames | Janky | 50th | 90th | 99th | Missed vsync |
+  |---|---|---|---|---|---|---|---|
+  | 30 (stock) | Vulkan | 258 | **33.3 %** | 38 ms | 73 ms | 200 ms | 8 |
+  | 0 | Vulkan | 350 | **14.9 %** | 24 ms | 42 ms | 101 ms | 0 |
+  | 0 | OpenGL | 354 | **15.0 %** | 20 ms | 38 ms | 81 ms | 2 |
+  | 0 | Vulkan (final) | 365 | **14.5 %** | 21 ms | 38 ms | 105 ms | 0 |
+
+  The setting was applied through the launcher's own settings screen and
+  verified to persist: `pref_blur_depth=0`. Global
+  `disable_window_blurs` stays `0`, so the rest of the UI is unchanged.
+  OpenGL was *not* faster than Vulkan (15.0 % vs 14.9 % jank, within noise),
+  so `debug.hwui.renderer` was left at stock — the launcher pipeline is
+  `Skia (Vulkan)`. A re-check after the camera work, without a reboot, gave
+  342 frames / 14.0 % jank / 21 ms median / 0 missed vsync, i.e. the setting
+  is live and stable.
+- The launcher is the only place the blur cost was measured this large;
+  dropping `pref_blur_depth` to 0 is the recommendation for this GPU.
+- Instagram was the earlier CPU hog (113–219 %); once backgrounded it dropped
+  to 0.1 %, so it is a user-app load issue, not an OS defect.
+- Memory: total 3.83 GB, `Free RAM` 2.15 GB (mostly cache), `Used RAM`
+  2.44 GB; zram holds 1.41 GB of swap in 475 MB physical. Launcher SwapPss
+  is only 18 MB — swap is not causing the jank.
+- Animator scale is 1.0 (stock). Reducing it to 0.5 is a preference, not a
+  defect.
+
+**Action:** on 2026-12-04 the launcher's *Background blur depth* was set to
+`0` (see the second table above). That removes the measured 33.3 % → 14.9 %
+jank source in the app drawer and recents without changing the system theme
+or the notification-shade blur. If the rest of the UI still feels slow, the
+bigger hammer is `disable_window_blurs=1` (Developer options → Disable window
+blurs), at the cost of losing every frosted-glass effect. Reducing the
+animation scales to 0.5 is a milder preference tweak.
 
 ## 17. Sensors — LIMIT
 
@@ -291,12 +431,25 @@ the vendor's `libcsextimpl.so`, and we must not flash `vendor`/`system_ext`.
 
 ## 21. Fixable vs. not fixable
 
-**Fixable in this repo:** verifier logic, docs, diagnostic scripts. Nothing
-else was broken.
+**Fixable on the device (reversible setting):**
+
+- UI jank — launcher *Background blur depth* set to `0` on 2026-12-04 (see
+  §16). Cuts app-drawer/recents jank from 33.3 % to ~14.5 % on this SoC while
+  the rest of the UI keeps its blur. Optional bigger hammer:
+  `disable_window_blurs=1`; optional animation scales to 0.5.
+- Rear still-capture flash — **use Open Camera** (installed; see §9.3). It
+  drives `FLASH_MODE` explicitly and the vendor HAL fires the LED. No system
+  change needed.
+
+**Fixable in this repo:** verifier logic, docs, diagnostic scripts.
 
 **Not fixable here (GSI/vendor/hardware):**
 
 - Widevine L1 provisioning (`vendor.trustkernel.*`).
+- Rear camera fixed focus (`LENS_INFO_MINIMUM_FOCUS_DISTANCE=0`).
+- Aperture's flash button: CameraX relies on `ON_AUTO_FLASH` /
+  `ON_ALWAYS_FLASH`, which this vendor HAL does not advertise. Use Open
+  Camera instead (verified working).
 - Camera extension library (`libcsextimpl.so`) missing from `system_ext`.
 - One-shot `init` exec abort (vendor rc / cgroup race).
 - Thermal HAL reporting no cooling devices.
@@ -305,6 +458,16 @@ else was broken.
   calls still work — confirm the motor physically).
 - All sensor/NFC/fingerprint/HDR/refresh-rate limits.
 
-**Needs a physical test before a final verdict:** camera photo/video/flash,
-face enrollment, mic, speaker/aux, charging rate, hotspot, MTP/OTG, cast,
-SIM calls, outdoor GPS, SD slot. See `docs/10-physical-test-checklist.md`.
+**Needs a physical test before a final verdict:** rear close-up photo, face
+enrollment, mic, speaker/aux, charging rate with the wall charger, hotspot,
+MTP/OTG, cast, SIM calls, outdoor GPS, SD slot.
+See `docs/10-physical-test-checklist.md`.
+
+## 22. Reported physical issues — triage (2026-12-04)
+
+| Report | Evidence | Verdict | Action |
+|---|---|---|---|
+| Rear camera will not focus | `afAvailableModes=[0..4]` but `minimumFocusDistance=0.0`; front Camera1 shim says `focus-mode: fixed` | LIMIT | Fixed-focus module / vendor HAL; no GSI fix |
+| Flash does not fire in photos | `flash.info.available=TRUE`; `aeAvailableModes=[OFF,ON]` (no AE flash modes), so Aperture/CameraX cannot fire it. Open Camera sets `FLASH_MODE` explicitly: the vendor HAL logged `FlashMode:2`, `setFlashOn(): duty(1)`, `StrobeDrvFlashlight: setOnOff(): enable(1)`, then `setFlashOff()` 273 ms later, with the still saved in that window | FIXED (app choice) | Open Camera is the only camera handler; use its **On** or **Torch** flash |
+| Slow charging / "3 days to full" | Owner confirmed a PC/laptop USB port (SDP), ~180 mA; `time_to_full_millis` settled at 2 271 000 ms (38 min); `Max charging current: 0` | WARN | Re-test on the wall charger; ignore the transient ETA |
+| UI lag although apps open fast | blur on 35.9 % jank vs blur off 13.8 %; launcher blur depth 30 → 33.3 % vs 0 → 14.5 %; loadavg inflated by `D`-state kernel threads | FIXED (targeted) | Launcher *Background blur depth* set to 0 on 2026-12-04; global blurs and renderer left stock |

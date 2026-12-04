@@ -41,6 +41,21 @@ The vendor partition and kernel are stock. The GSI uses the vendor HALs, so:
   features (VoLTE/VoWiFi) may not.
 - GPS and sensors may have quirks.
 
+Specific to the LT4901 rear camera (verified on this unit):
+
+- The rear module is **fixed-focus**. Camera2 reports AF mode names but
+  `LENS_INFO_MINIMUM_FOCUS_DISTANCE=0.0`, so tap-to-focus has no effect and
+  close-up shots are soft.
+- The LED works as a **torch** (Quick Settings) and as a **still-capture
+  flash in Open Camera**, which sets `FLASH_MODE` explicitly; the stock vendor
+  HAL fires it (verified: `FlashMode:2`, `setFlashOn(): duty(1)`,
+  `StrobeDrvFlashlight: setOnOff(): enable(1)`, then `setFlashOff()` 273 ms
+  later with the photo saved in that window).
+- Aperture **cannot** fire it: the HAL exposes only `AE_MODE_OFF/ON`, with no
+  `ON_AUTO_FLASH` / `ON_ALWAYS_FLASH`, so CameraX's flash button is a no-op.
+  The stock LAVA app used MediaTek vendor extensions that the GSI does not
+  ship. Use Open Camera for flash photos.
+
 Test the features you depend on before relying on the tablet.
 
 ## Confirmed hardware profile (LT4901)
@@ -50,7 +65,9 @@ as the model's expected hardware, not a guarantee for every unit.
 
 **Present and working:** accelerometer, 10-slot multitouch panel
 (himax), 3.5 mm headphone jack, speaker, microphone, 2 cameras (rear with
-flash + front), GNSS (GPS/GLONASS/Galileo/BeiDou/NavIC), Wi-Fi 5 GHz +
+flash/torch LED — still-capture flash works in Open Camera; the rear camera is
+fixed-focus), GNSS
+(GPS/GLONASS/Galileo/BeiDou/NavIC), Wi-Fi 5 GHz +
 Wi-Fi Direct + hotspot, Bluetooth (A2DP/AVRCP/HFP/HID/PAN/PBAP/MAP/OPP/SAP),
 USB OTG host, haptic actuator, camera-based face unlock (AOSPA Sense).
 
@@ -108,6 +125,28 @@ the stock Android 15 build. Expect:
 - occasional jank in heavy apps.
 
 This is normal for a GSI on this hardware, not a sign of a broken install.
+
+The biggest *avoidable* stutter source on this tablet is **window background
+blur**. With blur on, the launcher measured ~36 % janky frames; with
+`disable_window_blurs=1` it dropped to ~14 %. The narrower fix is the
+launcher's own **Background blur depth** (`pref_blur_depth`): at its stock 30
+the app drawer measured 33 % jank, at 0 it measured 14.5 %, while the
+notification shade keeps its blur. That is what this unit runs now. Both
+settings are reversible (Developer options → Disable window blurs; Launcher
+settings → Background blur depth). Reducing animation scales to 0.5 is a
+further preference tweak. If you restore the blur, expect the stutter; that is
+the trade-off on this GPU.
+
+## Charging estimate
+
+The vendor fuel gauge does not publish a reliable maximum charge current
+(`Max charging current: 0` in `dumpsys battery`), and its instantaneous
+current is noisy near full charge. Android's "time to full" can therefore
+show a nonsense value (for example "3 days") right after plugging in or at
+100 %. It settles within a few minutes; trust the battery percentage, not the
+ETA. Charging speed itself depends on the source: a PC USB data port (SDP)
+gives roughly 180 mA net on this tablet, while a proper wall charger is much
+faster. Use the charger that shipped with the tablet.
 
 ## Encryption and data
 

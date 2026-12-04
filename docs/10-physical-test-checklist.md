@@ -26,17 +26,22 @@ rebooting.
 
 | # | Test | How | Evidence |
 |---|---|---|---|
-| 1.1 | Rear photo | Open Camera → rear → tap to focus → shutter | `adb shell dumpsys media.camera \| grep -i 'CONNECT device 0'` |
-| 1.2 | Rear flash | Set flash On → take a photo in a dim room | photo looks lit; LED fires |
-| 1.3 | Rear video | Record 15 s with sound → play back | `adb shell ls -l /sdcard/DCIM/Camera` |
+| 1.1 | Rear photo | Open Camera → rear → shutter (also try a close-up at 15–20 cm) | `adb shell dumpsys media.camera \| grep -i 'CONNECT device 0'`; note sharpness |
+| 1.2 | Rear flash | Quick Settings → Flashlight on/off, **then** Open Camera → rear → flash **On** (or **Torch**) → dim room → shoot | torch LED lights; with Open Camera the LED also fires for the photo (docs/09 §9.3). Aperture's flash button is expected **not** to work |
+| 1.3 | Rear video | Record 15 s with sound → play back | `adb shell ls -l /sdcard/DCIM/OpenCamera` |
 | 1.4 | Front photo | Switch to front → photo | `adb shell dumpsys media.camera \| grep -i 'CONNECT device 1'` |
 | 1.5 | Front video | Record 10 s → play back | file present, audio present |
 | 1.6 | Switch camera | Toggle front/rear 5× quickly | no crash / black frame |
 | 1.7 | Gallery | Open the shot from the camera preview | image opens, no corruption |
-| 1.8 | Zoom / focus | Pinch-zoom and tap-focus | smooth, no freeze |
+| 1.8 | Zoom / focus | Pinch-zoom and tap-focus | smooth; **tap-focus has no effect** (rear is fixed-focus, docs/09 §9.2) |
 
-Known: the log prints `libcsextimpl.so not found` on every session — that is
-the optional camera-extension library and does **not** stop normal photos or
+Known limits (verified, see docs/09 §9.2–9.3): the rear module is
+fixed-focus, so close-up shots are soft and tap-to-focus does nothing; the LED
+works from the Flashlight tile **and** as a still-capture flash in **Open
+Camera** (use flash On/Torch). Aperture's flash button does not fire — the
+vendor HAL does not expose the AE flash modes CameraX expects. Mark that as an
+app limitation, not FAIL. The `libcsextimpl.so not found` log is the
+optional camera-extension library and does **not** stop normal photos or
 video. Mark WARN only if a *mode* you need (e.g. CameraX HDR) is missing.
 
 ## 2. Face unlock (AOSPA Sense)
@@ -67,6 +72,8 @@ expected; see docs/09 §9.
 | 3.9 | Screenshot | Power+Volume Down | file in Pictures/Screenshots |
 | 3.10 | Screen record | Quick Settings → Screen record, 10 s | playable file |
 | 3.11 | Haptics | Type on the keyboard, long-press an icon | note whether it physically vibrates |
+| 3.12 | UI smoothness (stock) | Scroll home/app drawer for 10 s, open/close 3 apps | note stutter |
+| 3.13 | UI smoothness (launcher blur 0) | Launcher settings → Background blur depth → 0, repeat 3.12 | noticeably smoother is expected (33 % → 14.5 % jank, docs/09 §16); this unit already runs 0 — restore 30 if you prefer the frosted drawer |
 
 If 3.11 produces no physical vibration, that is a hardware limit; the
 `android.hardware.vibrator` feature is also undeclared (docs/09 §16).
@@ -108,8 +115,9 @@ If 3.11 produces no physical vibration, that is a hardware limit; the
 | 6.4 | OTG flash drive | USB-C OTG + FAT32/exFAT drive | Files shows the drive; read/write |
 | 6.5 | USB keyboard | Plug a USB keyboard (via OTG) | typing works |
 | 6.6 | USB mouse | Plug a USB mouse | pointer works |
-| 6.7 | Charging | Plug the charger; watch % for 10 min | % rises; note rate if you have a meter |
-| 6.8 | Charge-only recovery | Unplug/replug 3× | adb/charging recovers each time |
+| 6.7 | Charging (wall) | Plug the **original wall charger**; watch % for 10 min | `adb shell dumpsys battery \| grep -E 'AC powered\|level'`; AC powered is usually true here |
+| 6.8 | Charging (PC port) | Compare with the PC USB data port | expect ~180 mA / slow (SDP); this is normal |
+| 6.9 | Charge-only recovery | Unplug/replug 3× | adb/charging recovers each time |
 
 If 6.1 fails, the GSI default is adb-only; selecting File Transfer from the
 USB notification should switch it. Note the exact behaviour.
@@ -179,10 +187,10 @@ Copy this into your notes:
 ```
 Camera      1.1 __ 1.2 __ 1.3 __ 1.4 __ 1.5 __ 1.6 __ 1.7 __ 1.8 __
 Face        2.1 __ 2.2 __ 2.3 __ 2.4 __ 2.5 __
-Display     3.1 __ 3.2 __ 3.3 __ 3.4 __ 3.5 __ 3.6 __ 3.7 __ 3.8 __ 3.9 __ 3.10 __ 3.11 __
+Display     3.1 __ 3.2 __ 3.3 __ 3.4 __ 3.5 __ 3.6 __ 3.7 __ 3.8 __ 3.9 __ 3.10 __ 3.11 __ 3.12 __ 3.13 __
 Audio       4.1 __ 4.2 __ 4.3 __ 4.4 __ 4.5 __ 4.6 __ 4.7 __ 4.8 __ 4.9 __
 Connect     5.1 __ 5.2 __ 5.3 __ 5.4 __ 5.5 __ 5.6 __ 5.7 __ 5.8 __
-USB         6.1 __ 6.2 __ 6.3 __ 6.4 __ 6.5 __ 6.6 __ 6.7 __ 6.8 __
+USB         6.1 __ 6.2 __ 6.3 __ 6.4 __ 6.5 __ 6.6 __ 6.7 __ 6.8 __ 6.9 __
 Location    7.1 __ 7.2 __ 7.3 __ 7.4 __
 Telephony   8.1 __ 8.2 __ 8.3 __ 8.4 __ 8.5 __ 8.6 __ 8.7 __
 Cast/Print  9.1 __ 9.2 __ 9.3 __

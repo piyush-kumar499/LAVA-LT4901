@@ -149,6 +149,12 @@ powershell -ExecutionPolicy Bypass -File .\restore-stock-apps.ps1
 
 # one app back
 adb shell cmd package install-existing com.android.deskclock
+
+# Open Camera (needed for the rear flash) - local APK, no Play account
+adb install -r .\apk\net.sourceforge.opencamera.apk
+
+# optional: bring back the stock Aperture camera (no flash on this unit)
+adb shell pm enable --user 0 org.lineageos.aperture
 ```
 
 Google Calendar: `adb shell cmd package install-existing com.google.android.calendar`
@@ -167,6 +173,16 @@ failing with `INSTALL_FAILED_SHARED_USER_INCOMPATIBLE` again.
 - The lock screen is a secure surface: `screencap` returns a black frame while it
   is up, and the keyguard must be dismissed with BACK + swipe (or the PIN) after a
   SystemUI restart.
+- Camera flash: only **Open Camera** fires the rear LED for a still. Aperture
+  (the GSI default) cannot — the vendor HAL exposes no
+  `ON_AUTO_FLASH`/`ON_ALWAYS_FLASH` AE modes, while Open Camera sets
+  `FLASH_MODE` explicitly and the stock vendor HAL honours it. Use flash
+  **On** or **Torch** in Open Camera. Open Camera 1.56.2 was restored on
+  2026-12-04 and is now the only camera handler (Aperture disabled for user 0;
+  re-enable with `adb shell pm enable --user 0 org.lineageos.aperture`).
+- UI smoothness: Launcher *Background blur depth* = 0 (app drawer + recents
+  only). App-drawer jank dropped from 33 % to 14.5 %; the notification-shade
+  blur and the HWUI renderer stay stock.
 - MediaStore was empty until the first reboot after boot; use
   `content query --uri content://media/external/images/media` to get content URIs
   for wallpaper/crop intents.
