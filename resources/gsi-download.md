@@ -58,7 +58,7 @@ The image produced by `scripts/build-hardened-image.sh` from the file above and
 the scripts in this repo was flashed and boot-tested. Its SHA-256 was:
 
 ```
-b38e4a05c55635c0488b9e4aec4e075155e7e02e156cbc2907c4f4ae22299d40  crDroid-clean.img
+27429d2d6adf3f6a1e9e4d9a9945fa89738f6293adcbd9c91ff23d03353430cf  crDroid-clean.img
 ```
 
 A rebuild may not be byte-identical because `e2fsck` can update ext4
@@ -70,6 +70,9 @@ debugfs -R 'cat /system/etc/00-fix-metadata.sh' out.img | grep make_f2fs
 debugfs -R 'cat /system/etc/hosts' out.img | grep zero-touch
 debugfs -R 'stat /system/priv-app/ManagedProvisioning/ManagedProvisioning.apk' out.img
 # last command must print "File not found"
+debugfs -R 'cat /system/etc/init/disable-sysbta.rc' out.img | grep -F 'on property:'
+# expected: on property:persist.bluetooth.system_audio_hal.enabled=true
+#           (the late trigger that corrects the persisted property; see docs/05)
 ```
 
 The metadata script content hash in the tested image was:

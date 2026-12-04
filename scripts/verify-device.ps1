@@ -179,6 +179,23 @@ if ($vbState -eq "green") {
     Warn "ro.boot.verifiedbootstate='$vbState'"
 }
 
+# --- Bluetooth audio policy (sysbta) -------------------------------------
+$apmDump = Sh "dumpsys media.audio_policy"
+if ($apmDump -match "Config source:\s*(?<src>[^\r\n]*audio_policy_configuration[^\s]*\.xml)") {
+    Pass ("audio policy loaded from XML: " + $Matches['src'])
+} elseif ($apmDump -match "Config source:\s*AIDL HAL") {
+    Fail "audio policy still comes from the AIDL HAL - the audioserver patch is missing (Bluetooth audio will play on the speaker)"
+} elseif ($apmDump -match "Config source:\s*(?<src>[^\r\n]+)") {
+    Warn ("audio policy config source is '" + $Matches['src'].Trim() + "', expected the XML config")
+} else {
+    Warn "could not read the audio policy config source from dumpsys"
+}
+if ($apmDump -match "BT A2DP Out") {
+    Pass "audio policy exposes the sysbta BT A2DP ports"
+} else {
+    Fail "audio policy has no BT A2DP ports - the sysbta module is missing"
+}
+
 # --- summary -------------------------------------------------------------
 Say ""
 if ($script:fail -gt 0) {

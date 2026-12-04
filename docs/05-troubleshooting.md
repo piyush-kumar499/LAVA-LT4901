@@ -18,6 +18,8 @@ have.
 | `*-cow` partitions reappear | virtual-A/B snapshots | Harmless; `fastboot snapshot-update cancel` in fastbootd |
 | `adb pull /dev/block/...` denied | no root | Not needed; do not chase it |
 | `fastboot -w` says raw metadata | expected | Continue; the fix formats it |
+| Bluetooth earbuds connect but sound stays on the speaker | BT stack queries the sysbta provider factory (`persist.bluetooth.system_audio_hal.enabled` persisted as `"true"` in `/data/property`), so A2DP sessions start in the PHH HAL process instead of the vendor MTK HAL | Flash the hardened image (late-trigger rc forces the property off after the persist load); verify logcat shows the stack querying `.../default` |
+| Wired headphones still play on the speaker | DevInputJack overlay is disabled | Enable `me.phh.treble.overlay.devinputjack` (TrebleApp or `cmd overlay enable`) |
 | Flash fails: partition too small | `system_b` smaller than image | `fastboot resize-logical-partition` |
 | `verifiedbootstate=orange` | unlocked bootloader | Not fatal; check veritymode/MDM/metadata |
 | First boot > 6 min | something wrong | Capture logcat; re-flash |
@@ -204,6 +206,171 @@ What matters:
   ```
 - Look for `vold`, `fscrypt`, `metadata`, `fsck.f2fs`, `F2FS-fs` errors.
 - If the device is in recovery, re-flash and wipe.
+
+## Bluetooth earbuds connect but audio stays on the speaker
+
+The earbuds pair and connect (A2DP reaches `STATE_CONNECTED`), but media keeps
+playing through the speaker. There are two independent sysbta problems on this
+tablet; the hardened image fixes both.
+
+### Problem A — audioserver boot hang (sysbta policy module)
+
+The GSI's `libaudiopolicycomponents.so` (PHH serializer patch) injects a
+`sysbta` module into the XML audio policy when the property is enabled. `sysbta`
+is a **HIDL 2.0** audio HAL (`IDevicesFactory/sysbta` in the GSI's
+`bluetooth_audio_system.xml`), while this tablet's primary audio HAL is
+**AIDL**. `DevicesFactoryHalAidl` opens every module as
+`android.hardware.audio.core.IModule/<name>`, and there is no `IModule/sysbta`
+service — `audioserver` blocks forever in `getServiceInstance()`.
+
+Fixed by:
+
+1. One NOP in `/system/bin/audioserver` (`+0x1fc9a0`, `1f 20 03 d5`) so the
+   XML policy path is always taken.
+2. Both `b.eq` branches in `libaudiopolicycomponents.so` that follow
+   `property_get_bool("persist.bluetooth.system_audio_hal.enabled")` turned
+   unconditional (`+597704`: `29 01 00 14`, `+610248`: `16 fb ff 17`), so the
+   serializer can never inject the unloadable module.
+3. A clean copy of the vendor configuration at
+   `/system/etc/audio_policy_configuration_a2dp_offload_disabled.xml` — keeps
+   the vendor `bluetooth` include (the vendor does provide `IModule/bluetooth`)
+   but drops the `a2dp` and `usb` includes, which have no AIDL service here.
+
+### Problem B — A2DP session starts in the wrong process (the speaker-only bug)
+
+The BT stack itself (in the BT apex's `libbluetooth_jni.so`, PHH miku patch
+`0002-audio_hal_interface-Optionally-use-sysbta-HAL.patch`) picks the audio
+provider factory from the same property:
+
+```cpp
+osi_property_get_bool("persist.bluetooth.system_audio_hal.enabled", false)
+  ? "android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/sysbta"
+  : "android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/default"
+```
+
+The getter is opt-in: it returns true **only** for the exact string `"true"`.
+With `"true"`, the stack queries `/sysbta` — the PHH system-side HAL (its own
+process) — and `startSession`/`OnSessionStarted` land there. The vendor MTK
+audio HAL, which owns this tablet's A2DP routing, never sees the session start,
+so `initSessionType: A2DP_SOFTWARE_ENCODING_DATAPATH is not ready` repeats,
+`createProxy`/`populateConnectedDevicePort`/`connectExternalDevice` fail, and
+no Bluetooth output port ever exists. With any other value the stack queries
+`/default`, which the vendor MTK HAL implements (AIDL v4) — the normal phone
+path.
+
+**Why a simple property override did not work:** the property is `persist.*`.
+While the stock GSI was installed, TrebleApp's `Audio.startup()` synced the
+property into its preferences and the preference-change listener wrote
+`"true"` back through the property service — persisting it into
+`/data/property`. At every boot, init re-applies `/data/property` **after** the
+build.prop defaults and after `on init` rc actions, so the stored `"true"`
+clobbered our early `setprop`. Proof in the boot log: PHH's
+`phh-prop-handler.sh` (triggered by `vndk.rc` on every value change) runs
+`restartAudio` for `"true"`/`"false"` — the vendor audio HAL process visibly
+restarts a few seconds into boot (new pid, e.g. 1345 → 1967), which only happens
+if the effective value was `"true"`.
+
+The fix is a **late trigger** instead of an early setprop
+(`/system/etc/init/disable-sysbta.rc`):
+
+```rc
+on property:persist.bluetooth.system_audio_hal.enabled=true
+    setprop persist.bluetooth.system_audio_hal.enabled false
+```
+
+It fires the moment the poisoned value appears (persist load or trigger replay)
+— within the first second of boot, long before the BT stack starts — and init
+persists the correction back into `/data/property`, so after one boot the
+stored value is `"false"` and the trigger stops firing. `build.prop` keeps a
+harmless `0000` boot default (not `"true"`, so the getter returns false).
+
+Verify (connect the earbuds, then):
+
+```powershell
+& $ADB logcat -d -b all | Select-String "IBluetoothAudioProviderFactory"
+```
+
+Expected after the fix — the stack must query the **vendor** factory:
+
+```
+I servicemanager: Caller(pid=...,sid=u:r:bluetooth:s0) Found
+  android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/default
+  in device VINTF manifest.
+```
+
+and the session must start in the **vendor audio HAL process** (the one logging
+`MTKAdapterLayer` / `AudioALSAHardware`), not in the PHH `BTAudioProviderFactoryAIDL`
+process. If the log still shows `.../sysbta in framework VINTF manifest`, the
+rc did not land: check
+
+```sh
+debugfs -R 'cat /system/etc/init/disable-sysbta.rc' <image>
+```
+
+for the `on property:...=true` trigger, and reboot once more (the correction is
+persisted by init on the first boot that runs it).
+
+If `Config source` in `dumpsys media.audio_policy` still says `AIDL HAL`, the
+audioserver patch is missing: you are running an unpatched image. Rebuild with
+`scripts/build-hardened-image.ps1` and flash only `system_<slot>`.
+
+If the boot hangs on `IModule/sysbta` / `IModule/a2dp` / `IModule/usb`, the
+`libaudiopolicycomponents.so` NOPs or the clean XML are missing: check
+`+597704` is `29 01 00 14` and `+610248` is `16 fb ff 17`, and that
+`/system/etc/audio_policy_configuration_a2dp_offload_disabled.xml` has no
+`xi:include` for `a2dp_in_...` or `usb_...` but still includes the vendor
+`bluetooth_audio_policy_configuration.xml`.
+
+### Harmless messages that are NOT the bug
+
+Two boot-time messages look alarming but are expected on a healthy boot:
+
+- `BtAudioAIDLServiceSystem: Could not register sysbta for
+  android.hardware.audio@2.0-impl-system.so` — the PHH system-side sysbta HAL
+  service still starts at boot and tries to register its HIDL
+  `IDevicesFactory/sysbta` interface. On this AIDL-only device there is no
+  hwservicemanager/VINTF entry, so registration fails — and the service is
+  then never queried, because the BT stack opens `/default`. Harmless.
+- `BTAudioClientAIDL: SetAllowedLatencyModes: BluetoothAudioHal is not ready`
+  — a benign race in the AOSP stack while the session is being set up; it
+  saves the latency modes and applies them once the session exists. Only
+  `initSessionType: A2DP_SOFTWARE_ENCODING_DATAPATH is not ready` repeated
+  from the **MTK HAL** process is the failure signature of the old bug, and it
+  must not appear.
+
+## Wired headphones still play on the speaker
+
+The jack is detected through an input device, not through the codec's jack
+report. The GSI ships a static RRO for this:
+`me.phh.treble.overlay.devinputjack`. It must be enabled, and
+`persist.sys.overlay.devinputjack` must be `true`.
+
+Check:
+
+```powershell
+& $ADB shell "cmd overlay list | grep devinputjack"
+& $ADB shell "getprop persist.sys.overlay.devinputjack"
+```
+
+Expected:
+
+```
+[x] me.phh.treble.overlay.devinputjack
+true
+```
+
+If the overlay is `[ ]`, enable it:
+
+```powershell
+& $ADB shell "cmd overlay enable me.phh.treble.overlay.devinputjack"
+& $ADB shell "setprop persist.sys.overlay.devinputjack true"
+& $ADB reboot
+```
+
+The TrebleApp switch **"Use alternative way to detect headsets"** does the same
+thing. After rebooting, plugging the jack must silence the speaker; check
+`dumpsys media.audio_flinger` for an output track on `0x8`
+(`AUDIO_DEVICE_OUT_WIRED_HEADPHONE`).
 
 ## PowerShell quirks (Windows 5.1)
 

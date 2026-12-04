@@ -1,0 +1,17 @@
+# The GSI's sysbta audio module is HIDL-only and cannot be loaded by this
+# tablet's AIDL audio HAL, so the BT stack must use the vendor's /default
+# IBluetoothAudioProviderFactory instead of the PHH /sysbta one.
+#
+# This is a persist.* property: TrebleApp wrote "true" into /data/property
+# while the stock GSI was installed (its Audio.startup() syncs property ->
+# preference, and the preference-change listener sets the property back), and
+# init re-applies /data/property AFTER boot defaults and after `on init`
+# actions run.  An `on init` setprop therefore loses the race every boot.
+#
+# Instead, react to the poisoned value itself: whenever it appears (applied by
+# the persist load or replayed as a property trigger), force it off.  This
+# runs within the first second of boot, long before the BT stack starts, and
+# init persists the correction back to /data/property, so after one boot the
+# stored value is "false" and this trigger stops firing.
+on property:persist.bluetooth.system_audio_hal.enabled=true
+    setprop persist.bluetooth.system_audio_hal.enabled false

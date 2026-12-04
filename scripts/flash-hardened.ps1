@@ -125,7 +125,7 @@ if ($imageSize -ne 3230326784) {
 }
 
 $imageHash = (Get-FileHash -Algorithm SHA256 -Path $imagePath).Hash.ToLower()
-if ($imageHash -eq "b38e4a05c55635c0488b9e4aec4e075155e7e02e156cbc2907c4f4ae22299d40") {
+if ($imageHash -eq "27429d2d6adf3f6a1e9e4d9a9945fa89738f6293adcbd9c91ff23d03353430cf") {
     Ok "image hash matches the boot-tested hardened image"
 } else {
     Warn "image hash is not the boot-tested hardened image"

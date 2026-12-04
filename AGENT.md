@@ -198,15 +198,22 @@ sh scripts/build-hardened-image.sh \
 Expected output (abridged):
 
 ```
-=== 1/5 copy source image ===
-=== 2/5 remove ManagedProvisioning ===
+=== 1/6 copy source image ===
+=== 2/6 remove ManagedProvisioning ===
   removed /system/priv-app/ManagedProvisioning/ManagedProvisioning.apk
   removed /system/product/overlay/ManagedProvisioning__crdroid_gsi__auto_generated_rro_product.apk
-=== 3/5 patch /system/etc/hosts ===
+=== 3/6 patch /system/etc/hosts ===
   patched /system/etc/hosts (... bytes, block ...)
-=== 4/5 patch /system/etc/00-fix-metadata.sh ===
+=== 4/6 patch /system/etc/00-fix-metadata.sh ===
   patched /system/etc/00-fix-metadata.sh (810 bytes, block ...)
-=== 5/5 zero stale AVB tail + e2fsck ===
+=== 5/6 force XML audio policy config (sysbta Bluetooth fix) ===
+  patched /system/bin/audioserver (+0x1fc9a0, block ...)
+  patched /system/lib64/libaudiopolicycomponents.so (+597704, block ...)
+  patched /system/lib64/libaudiopolicycomponents.so (+610248, block ...)
+  disabled sysbta serializer patch in /system/build.prop
+  installed /system/etc/init/disable-sysbta.rc to override persisted sysbta property
+  installed /system/etc/audio_policy_configuration_a2dp_offload_disabled.xml (22161 bytes)
+=== 6/6 zero stale AVB tail + e2fsck ===
   zeroed 51060736 bytes of stale AVB tail
 === verification ===
   OK: ManagedProvisioning removed
@@ -215,6 +222,10 @@ Expected output (abridged):
   OK: metadata fix present
   OK: metadata script keeps phhsu_exec label
   OK: hosts keeps system_file label
+  OK: audioserver forces XML policy config
+  OK: clean XML audio policy installed
+  OK: clean XML keeps system_file label
+  OK: clean XML drops vendor a2dp/usb modules
 DONE: ...
 ```
 
@@ -226,6 +237,22 @@ debugfs -R 'stat /system/priv-app/ManagedProvisioning/ManagedProvisioning.apk' "
 # must print: File not found by ext2_lookup
 debugfs -R 'cat /system/etc/hosts' "$IMG" | grep zero-touch
 debugfs -R 'cat /system/etc/00-fix-metadata.sh' "$IMG" | grep make_f2fs
+# the 4 bytes at 0x1fc9a0 of /system/bin/audioserver must be 1f 20 03 d5 (NOP)
+debugfs -R 'dump /system/bin/audioserver /tmp/audioserver' "$IMG"
+dd if=/tmp/audioserver bs=1 skip=$((0x1fc9a0)) count=4 2>/dev/null | od -An -tx1
+# clean XML config present, labelled, and free of vendor a2dp/usb modules
+debugfs -R 'stat /system/etc/audio_policy_configuration_a2dp_offload_disabled.xml' "$IMG"
+debugfs -R 'ea_list /system/etc/audio_policy_configuration_a2dp_offload_disabled.xml' "$IMG"
+debugfs -R 'cat /system/etc/audio_policy_configuration_a2dp_offload_disabled.xml' "$IMG" | grep -Ec 'module name="(a2dp|usb)"'
+# also verify sysbta is disabled:
+debugfs -R 'cat /system/build.prop' "$IMG" | grep 'persist.bluetooth.system_audio_hal.enabled'
+# must read: persist.bluetooth.system_audio_hal.enabled=0000  (harmless boot default)
+debugfs -R 'cat /system/etc/init/disable-sysbta.rc' "$IMG"
+# must contain the LATE trigger (an `on init` setprop loses to /data/property every boot):
+#   on property:persist.bluetooth.system_audio_hal.enabled=true
+#       setprop persist.bluetooth.system_audio_hal.enabled false
+# and both property branches in libaudiopolicycomponents.so must be unconditional:
+# file offset 597704: 29010014, file offset 610248: 16fbff17
 e2fsck -fn "$IMG"
 ```
 
@@ -312,6 +339,12 @@ It must report PASS for:
 - `dpm list-owners` empty
 - no Halo/MDM/ManagedProvisioning packages
 - `ro.boot.veritymode=enforcing`
+- `dumpsys media.audio_policy` loads the XML config (the audioserver/sysbta policy fix is active)
+- after connecting Bluetooth earbuds: `logcat -b all` shows the stack querying
+  `IBluetoothAudioProviderFactory/default` (in the **device** VINTF manifest) and
+  `startSession` landing in the **vendor audio HAL** process — not `/sysbta` /
+  `BTAudioProviderFactoryAIDL` (the PHH HAL process). See docs/05 for the full
+  A2DP speaker-only root cause and the persist-property clobber mechanism.
 
 Manual checks:
 
@@ -321,6 +354,12 @@ Manual checks:
 & $ADB shell "pm path com.android.managedprovisioning"
 & $ADB shell "dpm list-owners"
 & $ADB shell "getprop ro.boot.veritymode"
+& $ADB shell "dumpsys media.audio_policy | grep 'Config source'"
+# expected: Config source: /system/etc/audio_policy_configuration_a2dp_offload_disabled.xml
+& $ADB logcat -d -b all | Select-String "IBluetoothAudioProviderFactory"
+# expected (after connecting the earbuds):
+#   I servicemanager: Caller(pid=...) Found android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/default in device VINTF manifest.
+# NOT: .../sysbta in framework VINTF manifest  (= the persist property clobber fix did not land)
 ```
 
 Then the two boot tests:
@@ -382,6 +421,7 @@ Then the two boot tests:
 | `fastboot -w` says raw not supported | Expected for metadata | Continue; the fix handles it |
 | Flash fails with "partition size" | Image larger than `system_<slot>` | Resize in fastbootd, then retry once |
 | Boot hangs > 6 minutes | Something is wrong | Capture `adb logcat` if available; otherwise re-flash and verify |
+| Earbuds connect but media stays on speaker | stack still queries `/sysbta` (persist property clobbered) | Confirm `/system/etc/init/disable-sysbta.rc` on the image has the `on property:...=true` late trigger; reboot once (init persists the correction); see docs/05 |
 | `verifiedbootstate=orange` | Unlocked bootloader | Not fatal; check `veritymode` and MDM/metadata instead |
 
 If a gate fails twice, **stop** and report the exact command, output, and

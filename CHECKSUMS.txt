@@ -10,7 +10,7 @@ f38445897df359fb8be9695057451d72f3c2f827731bbc01b1b29a6390835a26  crDroid-12.12-
 # --- hardened image that was flashed and boot-tested (not shipped)
 # A rebuild is functionally identical but may not be byte-identical because
 # e2fsck can update ext4 timestamps/counters. Verify the patches instead.
-b38e4a05c55635c0488b9e4aec4e075155e7e02e156cbc2907c4f4ae22299d40  crDroid-clean.img
+27429d2d6adf3f6a1e9e4d9a9945fa89738f6293adcbd9c91ff23d03353430cf  crDroid-clean.img
 
 # --- shipped resources (these must not change without re-testing the device)
 216dc4cd82def2c16459475a6b5a21c9ae6032d12670d6cf43dd1fb4c50828aa  resources/00-fix-metadata.sh
@@ -18,15 +18,17 @@ e6963c64da9e01e98e29aa8da78cb16b14bbbd02385c248befc6cdef1be0bc21  resources/host
 e78836853b0a35cc04312fa9aef9ece882c7d709c3aca0a072a9c844986efdaa  resources/fstab-mt8786.txt
 97607d58b13923dc3badef5f2318f57250a40126952058f7794079ce14fb52f6  resources/partition-map.txt
 d80e1afd360686d9667ebdea90757574226ea2e029ed45bacfbe1e3d1ef17b2e  resources/device-facts.md
-b68d8dd46b4f582f75803ae731617bddac04451010754e8db28db79cfbb9c997  resources/gsi-download.md
+f380cb02f42305f103e48c1486ce9b390b6d5d2e97ca55b6990591751f7341a8  resources/gsi-download.md
+7a84a98d8674fa2a8eccf67ab816652f10aa69231d0aefe1103cfd2b8b674783  resources/audio_policy_configuration_a2dp_offload_disabled.xml
+067e012371888f6c495e043b3c4811be3bb8c878406ad05019955510fe11c524  resources/disable-sysbta.rc
 
 # --- shipped scripts
-6c602cab9f872f06003235a45a654211a33d899c9e05ea2319036925fc955c00  scripts/build-hardened-image.sh
+f8454295fdaffc6299631899da4891908e67ac4d4480c0a997780f9993d7fcc4  scripts/build-hardened-image.sh
 6147df00e887243cd328882a10e69c10dc14c06cdb40cbeb66b826b0e1f7c5a4  scripts/build-hardened-image.ps1
 a66ba59a5bb4ea19beafdb63ac75e186644b7ca75fddcac1a455c9727f00fcd3  scripts/check-prereqs.ps1
 2444f96332a07bd7a5c6935032355ac71312b919b1b6ac3fe46cb15ed2e3cd2f  scripts/download-gsi.ps1
-2154246cdb987703dd029579b70c77fc4bbc0684e5a8d3c164701da931d183fe  scripts/flash-hardened.ps1
-3e367bd72c34b4a582a0bde57a00949ab3384ac3748fd475dac03f92f7625c5c  scripts/verify-device.ps1
+db8f29a9f0c74f23dfe1c896981d64d8497460b49961693d4ad2d73a8bf820a2  scripts/flash-hardened.ps1
+ec365b7318da331711f284f4f8ab1f4eb4c8fb41902cf526c1d65af6d96013bb  scripts/verify-device.ps1
 
 # Verify the shipped files on Linux/WSL (skips the "not shipped" entries):
 #   grep -E '^[0-9a-f]{64}  (resources|scripts)/' CHECKSUMS.txt | sha256sum -c -

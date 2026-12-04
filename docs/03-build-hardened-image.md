@@ -55,7 +55,7 @@ The script refuses to overwrite an existing output unless you pass `-f`:
 sh scripts/build-hardened-image.sh SRC.img OUT.img -f
 ```
 
-It prints five stages and a verification block. Every line must be `OK`.
+It prints six stages and a verification block. Every line must be `OK`.
 
 ### What the script does
 
@@ -65,7 +65,12 @@ It prints five stages and a verification block. Every line must be `OK`.
 | 2 | `/system/product/overlay/ManagedProvisioning__crdroid_gsi__auto_generated_rro_product.apk` | delete | removes the resource overlay for the same app |
 | 3 | `/system/etc/hosts` | rewrite with localhost + zero-touch blocks | stops enrollment even if a provisioning client remains |
 | 4 | `/system/etc/00-fix-metadata.sh` | replace with the mount/format version | keeps the encryption key on the real `metadata` partition |
-| 5 | end of the image | zero the stale AVB hash-tree/footer | the ext4 image was modified; the old hash tree is invalid |
+| 5 | `/system/bin/audioserver` | NOP the AIDL-config branch in `createAudioPolicyManager` | makes the audio policy manager parse the XML config instead of the vendor AIDL config, which is what caused speaker-only audio |
+| 5 | `/system/lib64/libaudiopolicycomponents.so` | turn both `b.eq` branches after `property_get_bool("persist.bluetooth.system_audio_hal.enabled")` into unconditional `b` | the GSI's sysbta module is a HIDL 2.0 HAL; the AIDL audio factory waits forever for a nonexistent `IModule/sysbta`. A binary patch is required because a persisted property in `/data` can override build.prop and init rc values |
+| 5 | `/system/build.prop` | set `persist.bluetooth.system_audio_hal.enabled=0000` | harmless boot default; the BT stack's getter only honours the exact string `"true"` |
+| 5 | `/system/etc/init/disable-sysbta.rc` | `on property:persist.bluetooth.system_audio_hal.enabled=true` → `setprop ... false` | late trigger: TrebleApp persisted `"true"` into `/data/property`, which init re-applies *after* `on init` rc actions, so an early setprop loses every boot; reacting to the poisoned value corrects it within the first second, and init persists the correction back |
+| 5 | `/system/etc/audio_policy_configuration_a2dp_offload_disabled.xml` | install a copy of the vendor config without the `a2dp` and `usb` includes, keeping `bluetooth` | there is no AIDL `a2dp`/`usb` audio HAL, so those modules hang `audioserver`; the vendor's `IModule/bluetooth` does exist and is the A2DP path |
+| 6 | end of the image | zero the stale AVB hash-tree/footer | the ext4 image was modified; the old hash tree is invalid |
 
 The in-place writes preserve each file's inode and SELinux label
 (`phhsu_exec` for the script, `system_file` for hosts). The script checks that
@@ -108,7 +113,34 @@ debugfs -R 'cat /system/etc/00-fix-metadata.sh' "$IMG" | grep make_f2fs
 debugfs -R 'ea_list /system/etc/00-fix-metadata.sh' "$IMG"
 # expected: security.selinux ... phhsu_exec
 
-# 5. Filesystem clean
+# 5. audioserver forces the XML audio policy path (Bluetooth/sysbta fix)
+debugfs -R 'dump /system/bin/audioserver /tmp/audioserver' "$IMG"
+dd if=/tmp/audioserver bs=1 skip=$((0x1fc9a0)) count=4 2>/dev/null | od -An -tx1
+# expected: 1f 20 03 d5   (a NOP replacing the AIDL-config branch)
+
+# 5b. clean XML config is present, labelled, and has no vendor BT modules
+debugfs -R 'stat /system/etc/audio_policy_configuration_a2dp_offload_disabled.xml' "$IMG"
+debugfs -R 'ea_list /system/etc/audio_policy_configuration_a2dp_offload_disabled.xml' "$IMG"
+# expected: security.selinux ... system_file
+debugfs -R 'cat /system/etc/audio_policy_configuration_a2dp_offload_disabled.xml' "$IMG" | grep -Ec 'module name="(a2dp|usb)"'
+# expected: 0; the bluetooth include at /vendor/etc/bluetooth_audio_policy_configuration.xml must remain
+
+# 5c. sysbta serializer injection disabled in libaudiopolicycomponents.so
+debugfs -R 'dump /system/lib64/libaudiopolicycomponents.so /tmp/libapc.so' "$IMG"
+dd if=/tmp/libapc.so bs=1 skip=597704 count=4 2>/dev/null | od -An -tx1
+# expected: 29 01 00 14   (b.eq -> unconditional b)
+dd if=/tmp/libapc.so bs=1 skip=610248 count=4 2>/dev/null | od -An -tx1
+# expected: 16 fb ff 17   (b.eq -> unconditional b)
+
+# 5d. sysbta property: harmless boot default + late-trigger correction rc
+debugfs -R 'cat /system/build.prop' "$IMG" | grep 'system_audio_hal'
+# expected: persist.bluetooth.system_audio_hal.enabled=0000
+debugfs -R 'cat /system/etc/init/disable-sysbta.rc' "$IMG" | grep -F 'on property:'
+# expected: on property:persist.bluetooth.system_audio_hal.enabled=true
+#           followed by setprop ... false. The trigger form is required: an
+#           `on init` setprop loses to the /data/property replay every boot.
+
+# 6. Filesystem clean
 e2fsck -fn "$IMG"
 # expected: no errors, exit code 0
 ```
