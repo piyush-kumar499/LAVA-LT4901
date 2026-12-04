@@ -82,7 +82,7 @@ Linux/macOS: `adb` and `fastboot` from `platform-tools` on `PATH`.
 
 ## 4. Phase 0 — pre-flight and consent
 
-1. Read `README.md`, `START-PROMPT.md`, `docs/01`-`docs/08`, and the resources.
+1. Read `README.md`, `START-PROMPT.md`, `docs/01`-`docs/10`, and the resources.
    Do not proceed on a summary alone. If the user pasted `START-PROMPT.md`, it
    is explicit consent to download, build, wipe, flash, and verify in one run;
    do not ask for the same confirmation again.

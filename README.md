@@ -67,6 +67,8 @@ reset and `fastboot -w`.
 | `docs/06-updates-and-maintenance.md` | Manual updates, backups, factory reset |
 | `docs/07-known-limits.md` | GSI limitations (banking, DRM, Play Integrity, …) |
 | `docs/08-flashing-another-unit.md` | Flashing a second LT4901: slot, `/data` history, USB, MDM, first-boot noise |
+| `docs/09-feature-test-report.md` | Feature audit: PASS/WARN/FAIL, evidence, fixable vs GSI/vendor limit |
+| `docs/10-physical-test-checklist.md` | Hands-on checklist for camera, touch, mic, charging, SIM, USB, cast |
 | `resources/device-facts.md` | Full device/property/partition reference |
 | `resources/gsi-download.md` | Exact upstream release, URLs, SHA-256 |
 | `resources/00-fix-metadata.sh` | The boot-loop fix that gets written into the image |

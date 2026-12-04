@@ -3,7 +3,10 @@
 *.sh   text eol=lf
 *.md   text eol=lf
 *.txt  text eol=lf
-*.ps1  text eol=crlf
+# Keep .ps1 as LF so a fresh checkout byte-matches the SHA-256 entries in
+# CHECKSUMS.txt (git normalises text to LF in the blob). PowerShell 5.1+
+# runs LF-only scripts fine.
+*.ps1  text eol=lf
 
 *.img  binary
 *.xz   binary

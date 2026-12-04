@@ -216,11 +216,15 @@ if ($rc -match "on property:persist\.bluetooth\.system_audio_hal\.enabled=true" 
 } else {
     Fail "disable-sysbta.rc is missing the late trigger - a persisted sysbta=true would win every boot"
 }
-$buildProp = Sh "cat /system/build.prop"
-if ($buildProp -match "persist\.bluetooth\.system_audio_hal\.enabled=0000") {
-    Pass "build.prop sysbta default is 0000"
+# /system/build.prop is mode 0600 root on this image, so the adb shell user
+# cannot read it; the build.prop default is only belt-and-braces anyway (an
+# unset or non-"true" value already selects the vendor provider). Check that
+# the vendor factory is actually registered instead.
+$providers = Sh "service list | grep -i 'IBluetoothAudioProviderFactory/default'"
+if ($providers -match "IBluetoothAudioProviderFactory/default") {
+    Pass "vendor BT audio provider factory (/default) is registered"
 } else {
-    Fail "build.prop does not set persist.bluetooth.system_audio_hal.enabled=0000"
+    Fail "vendor BT audio provider factory (/default) is NOT registered"
 }
 
 # --- summary -------------------------------------------------------------

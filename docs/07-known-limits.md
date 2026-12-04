@@ -43,6 +43,43 @@ The vendor partition and kernel are stock. The GSI uses the vendor HALs, so:
 
 Test the features you depend on before relying on the tablet.
 
+## Confirmed hardware profile (LT4901)
+
+Verified by a read-only audit on a retail LT4901 running this GSI. Treat this
+as the model's expected hardware, not a guarantee for every unit.
+
+**Present and working:** accelerometer, 10-slot multitouch panel
+(himax), 3.5 mm headphone jack, speaker, microphone, 2 cameras (rear with
+flash + front), GNSS (GPS/GLONASS/Galileo/BeiDou/NavIC), Wi-Fi 5 GHz +
+Wi-Fi Direct + hotspot, Bluetooth (A2DP/AVRCP/HFP/HID/PAN/PBAP/MAP/OPP/SAP),
+USB OTG host, haptic actuator, camera-based face unlock (AOSPA Sense).
+
+**Absent (hardware):**
+
+- ambient-light sensor → no automatic brightness;
+- proximity sensor → the screen does not blank against your face in a call;
+- gyroscope, magnetometer/compass, barometer;
+- NFC;
+- fingerprint sensor (face only);
+- FM radio, IR blaster;
+- HDR display and wide colour (sRGB panel, 60 Hz only);
+- Miracast / Wi-Fi Display (`wifi_display` service is not in the GSI;
+  Chromecast through Google Home may still work).
+
+**Absent (GSI/vendor, not hardware):**
+
+- Widevine L1 provisioning (`vendor.trustkernel.widevine_keybox.deployed`
+  is `false`) — expect L3/SD playback in Netflix-class apps;
+- the optional camera-extension library (`system_ext/lib64/libcsextimpl.so`),
+  so CameraX HDR/night extensions are unavailable while normal camera use
+  works;
+- `android.hardware.vibrator` feature declaration, even though the vibrator
+  service works (Play Store may hide a few vibration-dependent apps).
+
+`docs/09-feature-test-report.md` has the evidence and
+`docs/10-physical-test-checklist.md` lists the tests that still need hands on
+the device.
+
 ## No root
 
 The GSI is a `user` build with `ro.debuggable=0`, no `su`, and no root
