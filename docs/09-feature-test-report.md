@@ -27,7 +27,7 @@ Legend:
 > Physical testing on 2026-12-04 added four reports: rear focus, still-capture
 > flash, charging/ETA, and UI smoothness. Rear focus and charging are
 > vendor/hardware limits; the flash is fixed by using **Open Camera**, and the
-> UI jank by the launcher's blur-depth setting. See §22.
+> UI jank by disabling window blurs and halving the animation scales. See §22.
 
 ---
 
@@ -54,7 +54,7 @@ Legend:
 | Power / battery | PASS / WARN | charges; vendor HAL reports 0 A max; ETA glitches near full |
 | Thermal | PASS | AIDL 3 HAL ready, status 0, no throttling |
 | DRM (Widevine) | PASS / LIMIT | `drm.drmManager` + widevine/clearkey factories; L1 keybox not provisioned |
-| Performance / memory | WARN (mitigated) | launcher blur depth 0 applied: app-drawer jank 33 % → 14.5 % |
+| Performance / memory | WARN (mitigated) | blurs off + 0.5× animations: app-drawer jank 33 % → 14.5 %, shade 46 % → 33 % |
 | Cast / print | PASS (print) / LIMIT (Miracast) | BuiltInPrintService present; no `wifi_display` |
 | Sensors | LIMIT | accelerometer only |
 | Crash / ANR / watchdog | PASS | 0 this boot; old watchdogs from a previous boot |
@@ -329,7 +329,7 @@ Verdict: **PASS** with Open Camera; **LIMIT** in Aperture (app/HAL mismatch).
   provisioned**; expect L3/SD playback for Netflix-class apps. Vendor/DRM
   limit, already covered by `docs/07`.
 
-## 16. Performance and memory — WARN (mitigated: launcher blur depth 0)
+## 16. Performance and memory — WARN (mitigated: blurs off, 0.5× animations)
 
 Reported symptom: the UI feels laggy even though apps open and run quickly.
 The controlled test confirms it and isolates the cause.
@@ -354,11 +354,10 @@ The controlled test confirms it and isolates the cause.
   setting is reversible and is exposed in Developer options as **Disable
   window blurs**; the equivalent command is
   `adb shell settings put global disable_window_blurs 1`.
-- **Targeted fix applied (2026-12-04): the launcher's own blur depth.** The
-  launcher setting *Background blur depth* (`pref_blur_depth`, default 30)
-  blurs only the app drawer and recents backdrop. Setting it to `0` removes
-  the per-frame blur there while the notification shade keeps its blur. Same
-  4× app-drawer open/close test, stats reset each run:
+- **Targeted fix (2026-12-04): the launcher's own blur depth.** The launcher
+  setting *Background blur depth* (`pref_blur_depth`, default 30) blurs only
+  the app drawer and recents backdrop. Setting it to `0` removes the per-frame
+  blur there. Same 4× app-drawer open/close test, stats reset each run:
 
   | Launcher blur depth | HWUI renderer | Frames | Janky | 50th | 90th | 99th | Missed vsync |
   |---|---|---|---|---|---|---|---|
@@ -368,30 +367,44 @@ The controlled test confirms it and isolates the cause.
   | 0 | Vulkan (final) | 365 | **14.5 %** | 21 ms | 38 ms | 105 ms | 0 |
 
   The setting was applied through the launcher's own settings screen and
-  verified to persist: `pref_blur_depth=0`. Global
-  `disable_window_blurs` stays `0`, so the rest of the UI is unchanged.
-  OpenGL was *not* faster than Vulkan (15.0 % vs 14.9 % jank, within noise),
-  so `debug.hwui.renderer` was left at stock — the launcher pipeline is
-  `Skia (Vulkan)`. A re-check after the camera work, without a reboot, gave
-  342 frames / 14.0 % jank / 21 ms median / 0 missed vsync, i.e. the setting
-  is live and stable.
-- The launcher is the only place the blur cost was measured this large;
-  dropping `pref_blur_depth` to 0 is the recommendation for this GPU.
+  verified to persist: `pref_blur_depth=0`. OpenGL was *not* faster than
+  Vulkan (15.0 % vs 14.9 % jank, within noise), so `debug.hwui.renderer` was
+  left at stock — the launcher pipeline is `Skia (Vulkan)`. A re-check after
+  the camera work, without a reboot, gave 342 frames / 14.0 % jank / 21 ms
+  median / 0 missed vsync.
+- **Global blurs and animations (2026-12-04).** After the launcher fix the
+  remaining hot spot was the notification shade. A/B, 3× pull-down with the
+  same 500 ms swipe:
+
+  | Window blurs | Frames | Janky | 50th | 90th | 99th | Missed vsync |
+  |---|---|---|---|---|---|---|
+  | On (`0`) | 91 | **46.2 %** | 48 ms | 85 ms | 93 ms | 17 |
+  | Off (`1`) | 101 | **32.7 %** | 29 ms | 65 ms | 97 ms | 15 |
+
+  `disable_window_blurs=1` is now set: it removes the frosted glass from the
+  shade/QS/dialogs only (the launcher already had depth 0). Revert with
+  `settings put global disable_window_blurs 0`. All three animation scales
+  (`window`, `transition`, `animator`) are set to **0.5** — shorter, not
+  disabled. Exact commands:
+  `settings put global window_animation_scale 0.5`,
+  `... transition_animation_scale 0.5`, `... animator_duration_scale 0.5`.
+- Final profile (blurs off, animations 0.5): app drawer 284 frames / 14.1 %
+  jank / 22 ms median; recents 377 / 11.4 % / 20 ms; Settings list 146 / 2.7 %
+  / 22 ms; shade 97 / 33 % / 32 ms. Settings scrolling is already smooth —
+  the residual jank is GPU/SystemUI-bound, not another setting.
 - Instagram was the earlier CPU hog (113–219 %); once backgrounded it dropped
   to 0.1 %, so it is a user-app load issue, not an OS defect.
-- Memory: total 3.83 GB, `Free RAM` 2.15 GB (mostly cache), `Used RAM`
-  2.44 GB; zram holds 1.41 GB of swap in 475 MB physical. Launcher SwapPss
-  is only 18 MB — swap is not causing the jank.
-- Animator scale is 1.0 (stock). Reducing it to 0.5 is a preference, not a
-  defect.
+- Memory: total 3.83 GB; `Free RAM` 1.88 GB, `Used RAM` 2.59 GB; ZRAM holds
+  1.17 GB of swap in 364 MB physical. Launcher SwapPss is small — swap is not
+  causing the jank. `MemAvailable` was 1.4 GB, so there is no real pressure.
 
-**Action:** on 2026-12-04 the launcher's *Background blur depth* was set to
-`0` (see the second table above). That removes the measured 33.3 % → 14.9 %
-jank source in the app drawer and recents without changing the system theme
-or the notification-shade blur. If the rest of the UI still feels slow, the
-bigger hammer is `disable_window_blurs=1` (Developer options → Disable window
-blurs), at the cost of losing every frosted-glass effect. Reducing the
-animation scales to 0.5 is a milder preference tweak.
+**Action:** the full speed profile is applied: launcher *Background blur
+depth* 0, `disable_window_blurs=1`, animation scales 0.5. This cuts the
+app-drawer jank 33.3 % → 14.5 % and the shade 46 % → 33 %, and makes
+transitions visibly quicker. The notification shade loses its frosted-glass
+look; if you want it back, run
+`adb shell settings put global disable_window_blurs 0`. Raising the animation
+scales is equally reversible in Developer options.
 
 ## 17. Sensors — LIMIT
 
@@ -433,10 +446,10 @@ animation scales to 0.5 is a milder preference tweak.
 
 **Fixable on the device (reversible setting):**
 
-- UI jank — launcher *Background blur depth* set to `0` on 2026-12-04 (see
-  §16). Cuts app-drawer/recents jank from 33.3 % to ~14.5 % on this SoC while
-  the rest of the UI keeps its blur. Optional bigger hammer:
-  `disable_window_blurs=1`; optional animation scales to 0.5.
+- UI jank — full speed profile applied on 2026-12-04 (see §16): launcher
+  *Background blur depth* `0`, `disable_window_blurs=1`, and animation scales
+  `0.5`. App-drawer jank 33.3 % → 14.5 %, shade 46 % → 33 %; Settings
+  scrolling is smooth. Reversible at any time.
 - Rear still-capture flash — **use Open Camera** (installed; see §9.3). It
   drives `FLASH_MODE` explicitly and the vendor HAL fires the LED. No system
   change needed.
@@ -470,4 +483,4 @@ See `docs/10-physical-test-checklist.md`.
 | Rear camera will not focus | `afAvailableModes=[0..4]` but `minimumFocusDistance=0.0`; front Camera1 shim says `focus-mode: fixed` | LIMIT | Fixed-focus module / vendor HAL; no GSI fix |
 | Flash does not fire in photos | `flash.info.available=TRUE`; `aeAvailableModes=[OFF,ON]` (no AE flash modes), so Aperture/CameraX cannot fire it. Open Camera sets `FLASH_MODE` explicitly: the vendor HAL logged `FlashMode:2`, `setFlashOn(): duty(1)`, `StrobeDrvFlashlight: setOnOff(): enable(1)`, then `setFlashOff()` 273 ms later, with the still saved in that window | FIXED (app choice) | Open Camera is the only camera handler; use its **On** or **Torch** flash |
 | Slow charging / "3 days to full" | Owner confirmed a PC/laptop USB port (SDP), ~180 mA; `time_to_full_millis` settled at 2 271 000 ms (38 min); `Max charging current: 0` | WARN | Re-test on the wall charger; ignore the transient ETA |
-| UI lag although apps open fast | blur on 35.9 % jank vs blur off 13.8 %; launcher blur depth 30 → 33.3 % vs 0 → 14.5 %; loadavg inflated by `D`-state kernel threads | FIXED (targeted) | Launcher *Background blur depth* set to 0 on 2026-12-04; global blurs and renderer left stock |
+| UI lag although apps open fast | blur on 35.9 % jank vs blur off 13.8 %; launcher blur depth 30 → 33.3 % vs 0 → 14.5 %; shade 46 % → 33 % with blurs off; `Settings` scroll 2.7 %; loadavg inflated by `D`-state kernel threads | FIXED (targeted) | Applied 2026-12-04: launcher depth 0, `disable_window_blurs=1`, animation scales 0.5. Reversible |

@@ -73,7 +73,8 @@ expected; see docs/09 §9.
 | 3.10 | Screen record | Quick Settings → Screen record, 10 s | playable file |
 | 3.11 | Haptics | Type on the keyboard, long-press an icon | note whether it physically vibrates |
 | 3.12 | UI smoothness (stock) | Scroll home/app drawer for 10 s, open/close 3 apps | note stutter |
-| 3.13 | UI smoothness (launcher blur 0) | Launcher settings → Background blur depth → 0, repeat 3.12 | noticeably smoother is expected (33 % → 14.5 % jank, docs/09 §16); this unit already runs 0 — restore 30 if you prefer the frosted drawer |
+| 3.13 | UI smoothness (blur off) | Launcher settings → Background blur depth → 0; `adb shell settings put global disable_window_blurs 1`; repeat 3.12 | noticeably smoother is expected (drawer 33 % → 14.5 %, shade 46 % → 33 %, docs/09 §16). This unit already runs both |
+| 3.14 | Animation scales | Developer options → Window/Transition/Animator duration scale → 0.5× | transitions feel quicker; this unit is already 0.5× |
 
 If 3.11 produces no physical vibration, that is a hardware limit; the
 `android.hardware.vibrator` feature is also undeclared (docs/09 §16).
@@ -187,7 +188,7 @@ Copy this into your notes:
 ```
 Camera      1.1 __ 1.2 __ 1.3 __ 1.4 __ 1.5 __ 1.6 __ 1.7 __ 1.8 __
 Face        2.1 __ 2.2 __ 2.3 __ 2.4 __ 2.5 __
-Display     3.1 __ 3.2 __ 3.3 __ 3.4 __ 3.5 __ 3.6 __ 3.7 __ 3.8 __ 3.9 __ 3.10 __ 3.11 __ 3.12 __ 3.13 __
+Display     3.1 __ 3.2 __ 3.3 __ 3.4 __ 3.5 __ 3.6 __ 3.7 __ 3.8 __ 3.9 __ 3.10 __ 3.11 __ 3.12 __ 3.13 __ 3.14 __
 Audio       4.1 __ 4.2 __ 4.3 __ 4.4 __ 4.5 __ 4.6 __ 4.7 __ 4.8 __ 4.9 __
 Connect     5.1 __ 5.2 __ 5.3 __ 5.4 __ 5.5 __ 5.6 __ 5.7 __ 5.8 __
 USB         6.1 __ 6.2 __ 6.3 __ 6.4 __ 6.5 __ 6.6 __ 6.7 __ 6.8 __ 6.9 __

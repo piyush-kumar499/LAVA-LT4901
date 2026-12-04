@@ -128,14 +128,17 @@ This is normal for a GSI on this hardware, not a sign of a broken install.
 
 The biggest *avoidable* stutter source on this tablet is **window background
 blur**. With blur on, the launcher measured ~36 % janky frames; with
-`disable_window_blurs=1` it dropped to ~14 %. The narrower fix is the
-launcher's own **Background blur depth** (`pref_blur_depth`): at its stock 30
-the app drawer measured 33 % jank, at 0 it measured 14.5 %, while the
-notification shade keeps its blur. That is what this unit runs now. Both
-settings are reversible (Developer options → Disable window blurs; Launcher
-settings → Background blur depth). Reducing animation scales to 0.5 is a
-further preference tweak. If you restore the blur, expect the stutter; that is
-the trade-off on this GPU.
+`disable_window_blurs=1` it dropped to ~14 %. The launcher's own **Background
+blur depth** (`pref_blur_depth`) is the other half: at its stock 30 the app
+drawer measured 33 % jank, at 0 it measured 14.5 %. The shade also benefits
+from blurs off (46 % → 33 % jank, 48 → 29 ms median). This unit now runs the
+full speed profile: launcher depth 0, `disable_window_blurs=1`, and all
+animation scales at **0.5**. That removes the frosted glass from the shade,
+QS and dialogs and shortens transitions; Settings scrolling itself is smooth
+(2.7 % jank). Everything is reversible in Developer options (*Disable window
+blurs*, animation scales) or Launcher settings (*Background blur depth*). If
+you restore the blur and 1.0× animations, expect the stutter back; that is the
+trade-off on this GPU.
 
 ## Charging estimate
 

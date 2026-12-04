@@ -263,8 +263,9 @@ This is a **GSI on an unsupported device**. Expect:
 - Possible camera/DRM quirks from the stock Android 15 vendor. The rear
   camera is fixed-focus, and its flash only fires in **Open Camera** — the
   CameraX-based Aperture cannot drive the vendor LED.
-- The launcher runs with *Background blur depth* set to 0 (drawer/recents)
-  because the full blur was the main source of UI jank on this GPU.
+- The launcher runs with *Background blur depth* set to 0 and system window
+  blurs disabled, with 0.5× animation scales — the blur/transition cost was
+  the main source of UI jank on this GPU (app drawer 33 % → 14.5 %).
 
 Details: `docs/07-known-limits.md`.
 

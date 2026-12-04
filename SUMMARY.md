@@ -180,9 +180,11 @@ failing with `INSTALL_FAILED_SHARED_USER_INCOMPATIBLE` again.
   **On** or **Torch** in Open Camera. Open Camera 1.56.2 was restored on
   2026-12-04 and is now the only camera handler (Aperture disabled for user 0;
   re-enable with `adb shell pm enable --user 0 org.lineageos.aperture`).
-- UI smoothness: Launcher *Background blur depth* = 0 (app drawer + recents
-  only). App-drawer jank dropped from 33 % to 14.5 %; the notification-shade
-  blur and the HWUI renderer stay stock.
+- UI smoothness: launcher *Background blur depth* 0, `disable_window_blurs=1`,
+  and animation scales 0.5. App-drawer jank dropped 33 % → 14.5 % and the
+  shade 46 % → 33 %; Settings scrolling is smooth. The HWUI renderer stays
+  stock. Reversible in Developer options (blurs/animations) and Launcher
+  settings (blur depth).
 - MediaStore was empty until the first reboot after boot; use
   `content query --uri content://media/external/images/media` to get content URIs
   for wallpaper/crop intents.
